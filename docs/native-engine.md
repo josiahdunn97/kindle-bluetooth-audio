@@ -42,3 +42,15 @@ Before any system integration, implement a transactional service supervisor that
 - has an independent recovery command that works even if KOReader or the plugin crashes.
 
 Do not stop services, replace GStreamer binaries, or write to /dev/stpbt until the supervisor and rollback path are tested. Never read, export, or modify Amazon pairing secrets. Native VoiceView remains out of scope.
+
+
+## On-device SBC milestone (2026-12-16)
+
+The Colorsoft test package was copied to `/mnt/us/tmp/` and run with KOReader's LuaJIT. Output:
+
+```text
+PASS: libsbc loaded
+PASS: encoded one SBC frame (83 bytes)
+```
+
+This is a real successful SBC encode on the target Kindle. The smoke test's bitpool value is only a test setting; production code must take the SBC configuration from the AVDTP negotiation. The next milestone is an audio-only A2DP transport/runtime that can negotiate with a sink and send encoded frames. No Bluetooth service takeover or system binary replacement is authorized by this result.
