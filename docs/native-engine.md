@@ -34,3 +34,7 @@ The device ELF headers now identify ELF32, little-endian, ARM machine (0x28), EA
 ## Safety boundary
 
 No build or test step in this milestone should stop audiomgrd, replace `/usr/bin/gst-launch-1.0`, alter Bluetooth pairing records, or open `/dev/stpbt` for writes. Keep VoiceView outside the initial scope.
+
+## Confirmed target details
+
+Follow-up device inspection confirms ARMv7 Processor rev 4, NEON, VFPv4, ARM hard-float loader `/lib/ld-linux-armhf.so.3`, and glibc `/lib/libc.so.6`. LuaJIT's dynamic dependencies resolve against that runtime. Use an ARMv7 hard-float Linux/glibc cross toolchain as the starting point. Do not assume the Kindle's glibc symbol-version baseline matches a current desktop distribution: inspect required symbol versions and link against an appropriately old sysroot or use a carefully controlled static strategy for the SBC component. Keep the shared library's external dependencies minimal, and verify with `readelf` plus an on-device FFI load before any live audio integration.
