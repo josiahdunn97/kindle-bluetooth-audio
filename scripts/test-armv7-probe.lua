@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 
 ffi.cdef[[
+typedef unsigned int uint32_t;
 const char *bta_probe_version(void);
 uint32_t bta_probe_add(uint32_t a, uint32_t b);
 ]]
