@@ -22,7 +22,7 @@ The experimental upstream [A2DP pull request #247](https://github.com/zampierilu
 
 ## SBC encoder
 
-BlueZ libsbc is the current encoder candidate. The repository now has a CI step to stage the Debian bullseye ARMHF runtime library and a LuaJIT FFI test that encodes one SBC frame. That artifact is not yet validated until CI succeeds and the library passes on the Colorsoft. Keep the library separate, include its LGPL-2.1 notices/source obligations, and derive the SBC configuration from AVDTP negotiation rather than hard-coding a bitpool.
+BlueZ libsbc is the current encoder candidate. The repository now has a passing CI step that stages Debian bullseye ARMHF libsbc 1.5-3. Its ELF is EABI5 hard-float and requires GLIBC_2.4, below the Colorsoft's glibc 2.35. A LuaJIT FFI smoke test is packaged separately for on-device execution; the encoder has not yet been run on the Colorsoft. The library implementation is LGPL-2.0-or-later; see the Debian copyright metadata and corresponding source package before redistributing it in a release. Keep the library separate, include its LGPL-2.0-or-later notices/source obligations, and derive the SBC configuration from AVDTP negotiation rather than hard-coding a bitpool.
 
 ## Audio path and lifecycle
 
