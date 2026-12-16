@@ -5,7 +5,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 cat > "$TMP/fake-gst" <<'EOF'
 #!/bin/sh
-printf '<%s>\\n' "$@" > "$CAPTURE"
+printf '<%s>\n' "$@" > "$CAPTURE"
 EOF
 chmod +x "$TMP/fake-gst"
 export GST_REAL_BIN="$TMP/fake-gst" CAPTURE="$TMP/args" KINDLE_AUDIO_FIFO="$TMP/audio.fifo"
