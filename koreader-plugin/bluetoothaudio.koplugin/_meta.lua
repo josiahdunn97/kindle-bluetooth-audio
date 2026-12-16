@@ -1,6 +1,6 @@
 return {
     name = "Bluetooth Audio",
     fullname = "Bluetooth Audio",
-    description = "Experimental Bluetooth A2DP audio output",
-    version = "0.1",
+    description = "Experimental Bluetooth audio encoder prototype (A2DP transport not yet available)",
+    version = "0.2",
 }
