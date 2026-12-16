@@ -25,7 +25,7 @@ The Lua plugin owns UI, process lifecycle, status, and recovery. It must not per
 
 ## SBC implementation
 
-Bundle an audited, source-built SBC encoder (for example, BlueZ's libsbc) only after its license, ABI, and build output are verified. Do not assume GStreamer audio/x-sbc typefinding means encoding is available. Do not hard-code bitpool 35: derive the selected configuration from AVDTP negotiation and enforce the peer's limits.
+Use BlueZ's SBC library (libsbc) as the primary encoder candidate. Its public API exposes `sbc_init`, `sbc_encode`, `sbc_get_codesize`, `sbc_get_frame_length`, and `sbc_finish`; the encoder accepts one complete SBC PCM block per call. BlueZ's repository identifies LGPL-2.1 licensing for the library. Keep it as a separately replaceable shared object, ship the applicable license and notices, and retain the corresponding source/build recipe. A Google `libsbc` fork is Apache-2.0 but its repository was archived in April 2026, so it is a fallback only if the BlueZ build proves unsuitable. Do not assume GStreamer audio/x-sbc typefinding means encoding is available. Do not hard-code bitpool 35: derive the selected configuration from AVDTP negotiation and enforce the peer's limits.
 
 ## ABI gate before cross-compiling
 
