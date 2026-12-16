@@ -54,3 +54,8 @@ PASS: encoded one SBC frame (83 bytes)
 ```
 
 This is a real successful SBC encode on the target Kindle. The smoke test's bitpool value is only a test setting; production code must take the SBC configuration from the AVDTP negotiation. The next milestone is an audio-only A2DP transport/runtime that can negotiate with a sink and send encoded frames. No Bluetooth service takeover or system binary replacement is authorized by this result.
+
+
+## Colorsoft controller ownership observation (2026-12-16)
+
+A read-only `/proc/*/fd` scan on the target found exactly one visible holder of `/dev/stpbt`: PID 2206, `btmanagerd`. `acsbtfd` was running (PID 2297) but was not seen holding the node. `audiomgrd` was `stop/waiting`. This confirms the stock Bluetooth manager owns the controller device at the time of the scan. It does not establish whether `initctl stop btmanagerd` is safe, whether the job respawns, whether `acsbtfd` is a dependent service, or whether the manager restores cleanly. Do not stop either service as part of installation or testing until job definitions, dependencies, and a tested rollback/restart procedure are understood.
