@@ -7,6 +7,7 @@ import signal
 import stat
 import sys
 import time
+import select
 
 running = True
 def stop_signal(_signum, _frame):
@@ -28,7 +29,7 @@ def main():
         os.mkfifo(args.fifo, 0o666)
     # O_RDWR prevents open() waiting for a Bluetooth peer. This process always
     # drains, so the GStreamer writer cannot deadlock while no sink is paired.
-    fd = os.open(args.fifo, os.O_RDWR)
+    fd = os.open(args.fifo, os.O_RDWR | os.O_NONBLOCK)
     total = 0
     last_report = time.time()
     try:
@@ -37,11 +38,13 @@ def main():
             log.flush()
             while running:
                 try:
-                    chunk = os.read(fd, 16384)
+                    readable, _, _ = select.select([fd], [], [], 1.0)
+                    if readable:
+                        chunk = os.read(fd, 16384)
+                        if chunk:
+                            total += len(chunk)
                 except InterruptedError:
                     continue
-                if chunk:
-                    total += len(chunk)
                 now = time.time()
                 if now - last_report >= 10:
                     log.write("drained_bytes=%d\\n" % total)
