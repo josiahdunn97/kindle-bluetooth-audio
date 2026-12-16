@@ -1,0 +1,36 @@
+# Native ARMv7 audio engine decision
+
+## Device evidence (Colorsoft 5.19.6)
+
+The read-only diagnostic established:
+
+- `/mnt/us/koreader/luajit` runs and `require("ffi")` succeeds.
+- No Python executable, libpython, libsbc shared/static library, or sbcenc was found under the searched `/usr`, `/opt`, and `/mnt/us/koreader` trees.
+- GStreamer 1.20.6 has mixersink, filesink, audioconvert, and audioresample. Its registry reports only audio/x-sbc typefinding; no SBC encoder element was found.
+- No gcc, cc, make, or cmake command is installed on the Kindle.
+- `/dev/stpbt` exists. `/usr/lib/libbluetooth.so` exists, but this alone does not prove that it exposes the MediaTek controller transport needed by an A2DP source.
+
+## Decision
+
+Do not port the upstream Python/Bumble application as the runtime. Implement a small native ARMv7 shared library and call it from the KOReader plugin through LuaJIT FFI. Build that library off-device using a cross toolchain matched to the Kindle ELF ABI and C library.
+
+The native component should initially have a narrow, testable interface:
+
+1. PCM input and framing/resampling.
+2. SBC encoder initialization/configuration and frame encoding.
+3. A2DP media packetization with negotiated SBC parameters.
+4. Controller transport kept behind a separate interface until `/dev/stpbt` behavior is validated.
+
+The Lua plugin owns UI, process lifecycle, status, and recovery. It must not perform raw Bluetooth controller I/O from the UI thread.
+
+## SBC implementation
+
+Bundle an audited, source-built SBC encoder (for example, BlueZ's libsbc) only after its license, ABI, and build output are verified. Do not assume GStreamer audio/x-sbc typefinding means encoding is available. Do not hard-code bitpool 35: derive the selected configuration from AVDTP negotiation and enforce the peer's limits.
+
+## ABI gate before cross-compiling
+
+The Kindle reports armv7l, but that does not by itself identify the floating-point ABI, dynamic loader, or libc expected by the running LuaJIT. Run `sh scripts/elf-abi-doctor.sh` on-device and retain the output. The first native build must match the ELF ABI and be tested with a harmless FFI load before any audio or Bluetooth operations.
+
+## Safety boundary
+
+No build or test step in this milestone should stop audiomgrd, replace `/usr/bin/gst-launch-1.0`, alter Bluetooth pairing records, or open `/dev/stpbt` for writes. Keep VoiceView outside the initial scope.
