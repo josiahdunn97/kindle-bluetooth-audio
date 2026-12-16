@@ -18,7 +18,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
       - uses: actions/checkout@v4
       - name: Build ARMv7 probe
         run: |
