@@ -34,7 +34,7 @@ def main():
     last_report = time.time()
     try:
         with open(args.log, "a") as log:
-            log.write("PCM drain started; samples intentionally discarded.\\n")
+            log.write("PCM drain started; samples intentionally discarded.\n")
             log.flush()
             while running:
                 try:
@@ -47,7 +47,7 @@ def main():
                     continue
                 now = time.time()
                 if now - last_report >= 10:
-                    log.write("drained_bytes=%d\\n" % total)
+                    log.write("drained_bytes=%d\n" % total)
                     log.flush()
                     last_report = now
     finally:
