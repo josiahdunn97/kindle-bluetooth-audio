@@ -47,8 +47,8 @@ jobs:
           SBC=$(find "$GITHUB_WORKSPACE/build/sbc-root" -type f -name 'libsbc.so.1*' -print -quit)
           test -n "$SBC"
           cp -L "$SBC" "$GITHUB_WORKSPACE/build/armv7/libsbc.so.1"
-          arm-linux-gnueabihf-readelf -h -A -d --version-info build/armv7/libsbc.so.1
-          max_glibc=$(arm-linux-gnueabihf-readelf --version-info build/armv7/libsbc.so.1 | grep -Eo 'GLIBC_[0-9]+[.][0-9]+' | sort -Vu | tail -1 || true)
+          arm-linux-gnueabihf-readelf -h -A -d --version-info "$GITHUB_WORKSPACE/build/armv7/libsbc.so.1"
+          max_glibc=$(arm-linux-gnueabihf-readelf --version-info "$GITHUB_WORKSPACE/build/armv7/libsbc.so.1" | grep -Eo 'GLIBC_[0-9]+[.][0-9]+' | sort -Vu | tail -1 || true)
           if [ -n "$max_glibc" ]; then
             newest=$(printf '%s\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)
             if [ "$newest" != GLIBC_2.35 ]; then
