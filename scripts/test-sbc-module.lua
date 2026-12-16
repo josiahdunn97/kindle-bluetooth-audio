@@ -1,11 +1,11 @@
 -- Run with KOReader LuaJIT:
--- luajit test-sbc-module.lua /path/to/libsbc.so.1
-local plugin_dir = arg[0]:match("^(.*)/[^/]+$") or "."
-package.path = plugin_dir .. "/../bluetoothaudio.koplugin/?.lua;" .. package.path
+-- luajit test-sbc-module.lua /path/to/libsbc.so.1 /path/to/bluetoothaudio.koplugin
+local plugin_dir = assert(arg[2], "usage: luajit test-sbc-module.lua /path/to/libsbc.so.1 /path/to/plugin")
+package.path = plugin_dir .. "/?.lua;" .. package.path
 
 local Encoder = require("sbc")
 local enc = Encoder.new({
-    frequency = 0x02, -- 44.1 kHz, from negotiated SBC configuration
+    frequency = 0x02, -- 44.1 kHz
     blocks = 0x03,    -- 16 blocks
     subbands = 0x01,  -- 8 subbands
     mode = 0x03,      -- joint stereo
