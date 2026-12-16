@@ -16,9 +16,11 @@ jobs:
     steps:
       - name: Install ARM hard-float toolchain
         run: |
+          dpkg --add-architecture armhf
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross \
+            libsbc1:armhf
       - uses: actions/checkout@v4
       - name: Build ARMv7 probe
         run: |
@@ -33,9 +35,27 @@ jobs:
             echo "ERROR: probe requires $max_glibc, newer than Kindle glibc 2.35"
             exit 1
           fi
+      - name: Stage ARMv7 SBC encoder
+        run: |
+          set -eu
+          SBC=$(find /usr/lib -type f -name 'libsbc.so.1*' -print -quit)
+          test -n "$SBC"
+          mkdir -p build/armv7
+          cp -L "$SBC" build/armv7/libsbc.so.1
+          arm-linux-gnueabihf-readelf -h -A -d --version-info build/armv7/libsbc.so.1
+          max_glibc=$(arm-linux-gnueabihf-readelf --version-info build/armv7/libsbc.so.1 | grep -Eo 'GLIBC_[0-9]+[.][0-9]+' | sort -Vu | tail -1 || true)
+          if [ -n "$max_glibc" ]; then
+            newest=$(printf '%s\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)
+            if [ "$newest" != GLIBC_2.35 ]; then
+              echo "ERROR: libsbc requires $max_glibc, newer than Kindle glibc 2.35"
+              exit 1
+            fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: kindle-armv7-native-probe
-          path: build/armv7/libbta_probe.so
+          name: kindle-armv7-audio-primitives
+          path: |
+            build/armv7/libbta_probe.so
+            build/armv7/libsbc.so.1
           if-no-files-found: error
           retention-days: 14
