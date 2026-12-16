@@ -41,6 +41,7 @@ This repository is the implementation home. The first milestone is a safe, rever
 - [ ] Validate a non-installed GStreamer 1.20 mixersink adapter with executed tests; installation/backup/restore still pending.
 - [x] Add a permanent FIFO drain prototype that discards PCM while disconnected; A2DP delivery is still pending.
 - [ ] Extract and validate an audio-only Bumble A2DP source from the experimental upstream work.
+- [x] Cross-package an ARMHF BlueZ libsbc runtime and check its ELF/glibc requirements in CI; actual encoder execution on the Colorsoft is pending.
 - [x] Build and load-test the ARMv7 hard-float ABI probe on the Colorsoft (LuaJIT FFI call returned the expected value). This validates the probe ABI only, not the audio engine.
 - [ ] Validate pairing, reconnect, AirPods 4, and Soundcore 2 on-device.
 - [ ] Produce a signed-off installable ZIP only after recovery and audio tests pass.
@@ -54,7 +55,7 @@ The experimental A2DP work in [kindle-hid-passthrough PR #247](https://github.co
 
 The GStreamer adapter and read-only device doctor are in `scripts/`. The adapter is deliberately not installed by the plugin. A fake-executable test script is present, but it has not yet been executed in a verified test environment. The FIFO drain prototype is also present, but intentionally discards audio until an independently validated A2DP sender exists.
 
-Run `sh scripts/doctor.sh` on the Kindle to collect a safe environment report. It does not inspect Bluetooth pairing keys or change system state. The latest Colorsoft report confirms GStreamer 1.20.6 and `/dev/stpbt`, but found no Python interpreter in PATH and no `/usr/lib/libsbc.so.1`. We must locate or package the required runtime and SBC encoder before implementing the A2DP sender. Do not run the adapter as a replacement for the stock GStreamer executable yet.
+Run `sh scripts/doctor.sh` on the Kindle to collect a safe environment report. It does not inspect Bluetooth pairing keys or change system state. The latest Colorsoft report confirms GStreamer 1.20.6 and `/dev/stpbt`, but found no Python interpreter in PATH and no `/usr/lib/libsbc.so.1`. CI now successfully extracts Debian bullseye ARMHF `libsbc.so.1` (42,440 bytes) without installing it on the build host; its ELF is ARM EABI5 hard-float and it requires only GLIBC_2.4, compatible with the Kindle's glibc 2.35. `scripts/test-libsbc.lua` exercises one 44.1 kHz, joint-stereo SBC frame through LuaJIT FFI. The library has not yet been loaded or exercised on the Kindle. We must still package/validate the A2DP runtime and transport before implementing the sender. Do not run the adapter as a replacement for the stock GStreamer executable yet.
 
 
 ## Native ABI probe
