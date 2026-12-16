@@ -38,9 +38,9 @@ This repository is the implementation home. The first milestone is a safe, rever
 
 - [x] Record target environment and safety constraints.
 - [ ] Build KOReader plugin UI and lifecycle manager.
-- [ ] Implement GStreamer 1.20 wrapper with safe backup/restore.
-- [ ] Implement a disconnect-safe PCM FIFO service.
-- [ ] Extract an audio-only Bumble A2DP source from the experimental upstream work.
+- [x] Implement a non-installed GStreamer 1.20 mixersink adapter (local shell smoke test passed); installation/backup/restore still pending.
+- [x] Add a permanent FIFO drain prototype that discards PCM while disconnected; A2DP delivery is still pending.
+- [ ] Extract and validate an audio-only Bumble A2DP source from the experimental upstream work.
 - [ ] Build and test ARMv7 dependencies for the Colorsoft.
 - [ ] Validate pairing, reconnect, AirPods 4, and Soundcore 2 on-device.
 - [ ] Produce a signed-off installable ZIP only after recovery and audio tests pass.
@@ -48,3 +48,10 @@ This repository is the implementation home. The first milestone is a safe, rever
 ## Upstream research
 
 The experimental A2DP work in [kindle-hid-passthrough PR #247](https://github.com/zampierilucas/kindle-hid-passthrough/pull/247) is a useful protocol reference, not a drop-in plugin. It couples audio to HID changes and targets an older GStreamer launcher, so this project deliberately extracts only the audio path and reworks lifecycle/recovery.
+
+
+## Current engineering checkpoint
+
+The GStreamer adapter and read-only device doctor are in `scripts/`. The adapter is deliberately not installed by the plugin. Its pass-through and sink-rewrite behavior has been smoke-tested with a fake GStreamer executable on a POSIX shell. The FIFO drain prototype is also present, but intentionally discards audio until an independently validated A2DP sender exists.
+
+Run `sh scripts/doctor.sh` on the Kindle to collect a safe environment report. It does not inspect Bluetooth pairing keys or change system state. Do not run the adapter as a replacement for the stock GStreamer executable yet.
