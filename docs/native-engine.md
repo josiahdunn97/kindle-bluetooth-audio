@@ -29,7 +29,7 @@ Bundle an audited, source-built SBC encoder (for example, BlueZ's libsbc) only a
 
 ## ABI gate before cross-compiling
 
-The Kindle reports armv7l, but that does not by itself identify the floating-point ABI, dynamic loader, or libc expected by the running LuaJIT. Run `sh scripts/elf-abi-doctor.sh` on-device and retain the output. The first native build must match the ELF ABI and be tested with a harmless FFI load before any audio or Bluetooth operations.
+The device ELF headers now identify ELF32, little-endian, ARM machine (0x28), EABI version 5, and the system loader `/lib/ld-linux-armhf.so.3`. This is strong evidence for an ARM hard-float userspace target (armhf). The first cross-build target should therefore be ARMv7-A, Linux EABI5, hard-float, but the exact libc baseline and required ARM attributes still need confirmation before linking. The first native build must match the ELF ABI and be tested with a harmless FFI load before any audio or Bluetooth operations. `scripts/elf-abi-doctor.sh` remains available for a fuller read-only report.
 
 ## Safety boundary
 
