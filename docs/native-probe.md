@@ -26,8 +26,15 @@ Copy `libbta_probe.so` to a temporary location on the Kindle and run:
 /mnt/us/koreader/luajit scripts/test-armv7-probe.lua /mnt/us/tmp/libbta_probe.so
 ```
 
-Expected output includes three PASS lines. A successful test proves that this
-specific shared object loads and that LuaJIT can call its exported functions.
-It does not prove SBC encoding, Bluetooth transport, or audio playback.
+Verified on Kindle Colorsoft firmware 5.19.6 with KOReader's LuaJIT:
+
+```text
+kindle-bta-probe/0.1 armv7-glibc
+PASS
+```
+
+The test proves that this specific ARMv7 hard-float shared object loads on the
+device and that LuaJIT can call its exported functions. It does not prove SBC
+encoding, `/dev/stpbt` transport, AVDTP negotiation, or audio playback.
 
 Do not install this probe into the plugin or modify system audio components.
