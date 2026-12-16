@@ -9,6 +9,23 @@ section "Bluetooth controller"
 for p in /dev/stpbt /dev/uhid; do
     if [ -e "$p" ]; then ls -l "$p"; else echo "missing: $p"; fi
 done
+section "Bluetooth transport ownership (read-only)"
+# Identify processes with an open descriptor for /dev/stpbt. Never signal them.
+if [ -d /proc ]; then
+    found=0
+    for fd in /proc/[0-9]*/fd/*; do
+        target=$(readlink "$fd" 2>/dev/null) || continue
+        [ "$target" = "/dev/stpbt" ] || continue
+        pid=${fd#/proc/}
+        pid=${pid%%/*}
+        comm=$(cat "/proc/$pid/comm" 2>/dev/null || echo "?")
+        printf 'holder pid=%s comm=%s fd=%s\n' "$pid" "$comm" "${fd##*/}"
+        found=1
+    done
+    [ "$found" -eq 1 ] || echo "No visible process currently holds /dev/stpbt"
+else
+    echo "/proc unavailable; cannot inspect transport holders"
+fi
 section "GStreamer"
 if command -v gst-launch-1.0 >/dev/null 2>&1; then gst-launch-1.0 --version 2>&1 | head -3; else echo "gst-launch-1.0: missing"; fi
 for element in mixersink filesink audioconvert audioresample; do
