@@ -1,0 +1,50 @@
+# Kindle Bluetooth Audio for KOReader
+
+Standalone Bluetooth A2DP audio output for Kindle devices running KOReader.
+
+## Target device
+
+- Kindle Colorsoft, firmware 5.19.6
+- KOReader 2026.07.1
+- ZenOS 4.4.2 (integration is intentionally not required)
+- Bluetooth sinks: AirPods 4 (standard model), Soundcore 2
+
+## Status: engineering preview — not installable yet
+
+This repository is the implementation home. The first milestone is a safe, reversible audio interception layer for GStreamer 1.20.6. The Bluetooth transport is a separate milestone and must be validated on the Colorsoft before this is described as working.
+
+**Do not install or run system hooks from this repository yet.** In particular, no script in this preview should stop audiomgrd, replace a system executable, or alter Bluetooth pairing data.
+
+## Design constraints
+
+1. No edits to ZenOS or KOReader core.
+2. No HID/UHID or AVRCP dependency; audio-only A2DP.
+3. Use the Colorsoft MediaTek controller via `/dev/stpbt` only after validating the controller transport.
+4. Intercept GStreamer 1.20.6 `mixersink` pipelines, not legacy `gst-launch-0.10`.
+5. Keep a permanent FIFO consumer so audio producers cannot deadlock when no Bluetooth sink is connected; discard PCM while disconnected.
+6. Startup is transactional: verify every prerequisite before stopping/replacing any stock component; rollback on every failure.
+7. Preserve the original GStreamer executable and provide an unconditional restore path.
+8. Do not read, export, or modify Amazon Bluetooth pairing secrets.
+
+## Known device facts
+
+- `/dev/stpbt` and `/dev/uhid` exist; the design does not require UHID.
+- GStreamer is 1.20.6 and includes Amazon's `mixersink` plus `filesink`.
+- `/usr/bin/gst-launch-1.0` exists; `gst-launch-0.10` does not.
+- No ALSA PCM device nodes were present in the diagnostic output; the intended audio path is GStreamer-to-FIFO.
+- Native VoiceView audio is outside the initial scope.
+
+## Milestones
+
+- [x] Record target environment and safety constraints.
+- [ ] Build KOReader plugin UI and lifecycle manager.
+- [ ] Implement GStreamer 1.20 wrapper with safe backup/restore.
+- [ ] Implement a disconnect-safe PCM FIFO service.
+- [ ] Extract an audio-only Bumble A2DP source from the experimental upstream work.
+- [ ] Build and test ARMv7 dependencies for the Colorsoft.
+- [ ] Validate pairing, reconnect, AirPods 4, and Soundcore 2 on-device.
+- [ ] Produce a signed-off installable ZIP only after recovery and audio tests pass.
+
+## Upstream research
+
+The experimental A2DP work in [kindle-hid-passthrough PR #247](https://github.com/zampierilucas/kindle-hid-passthrough/pull/247) is a useful protocol reference, not a drop-in plugin. It couples audio to HID changes and targets an older GStreamer launcher, so this project deliberately extracts only the audio path and reworks lifecycle/recovery.
