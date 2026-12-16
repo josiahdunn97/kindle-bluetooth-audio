@@ -20,7 +20,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross \
-            libsbc1:armhf
+            dpkg-dev
       - uses: actions/checkout@v4
       - name: Build ARMv7 probe
         run: |
@@ -38,10 +38,15 @@ jobs:
       - name: Stage ARMv7 SBC encoder
         run: |
           set -eu
-          SBC=$(find /usr/lib -type f -name 'libsbc.so.1*' -print -quit)
+          mkdir -p /tmp/sbc-deb build/sbc-root build/armv7
+          cd /tmp/sbc-deb
+          apt-get download libsbc1:armhf
+          DEB=$(find . -maxdepth 1 -type f -name 'libsbc1_*_armhf.deb' -print -quit)
+          test -n "$DEB"
+          dpkg-deb -x "$DEB" "$GITHUB_WORKSPACE/build/sbc-root"
+          SBC=$(find "$GITHUB_WORKSPACE/build/sbc-root" -type f -name 'libsbc.so.1*' -print -quit)
           test -n "$SBC"
-          mkdir -p build/armv7
-          cp -L "$SBC" build/armv7/libsbc.so.1
+          cp -L "$SBC" "$GITHUB_WORKSPACE/build/armv7/libsbc.so.1"
           arm-linux-gnueabihf-readelf -h -A -d --version-info build/armv7/libsbc.so.1
           max_glibc=$(arm-linux-gnueabihf-readelf --version-info build/armv7/libsbc.so.1 | grep -Eo 'GLIBC_[0-9]+[.][0-9]+' | sort -Vu | tail -1 || true)
           if [ -n "$max_glibc" ]; then
