@@ -22,6 +22,15 @@ section "Runtime dependencies"
 for bin in /mnt/us/koreader/luajit /usr/bin/python3 /usr/bin/python; do
     [ -x "$bin" ] && ls -l "$bin"
 done
+if command -v python3 >/dev/null 2>&1; then
+    python3 --version 2>&1
+    python3 -c 'import sys; print("python_executable=" + sys.executable); import bumble; print("bumble=available")' 2>&1 || echo "python3 Bumble import: unavailable"
+elif command -v python >/dev/null 2>&1; then
+    python --version 2>&1
+    python -c 'import sys; print("python_executable=" + sys.executable); import bumble; print("bumble=available")' 2>&1 || echo "python Bumble import: unavailable"
+else
+    echo "Python interpreter: not found in PATH"
+fi
 for lib in /usr/lib/liblipc.so.1 /usr/lib/libsbc.so.1 /usr/lib/libbluetooth.so; do
     [ -e "$lib" ] && ls -l "$lib" || echo "missing: $lib"
 done
