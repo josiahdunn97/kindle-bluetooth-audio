@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build ARMv7 probe
         run: |
-          CC=arm-linux-gnueabihf-gcc ./scripts/build-armv7-probe.sh
+          CC=arm-linux-gnueabihf-gcc sh scripts/build-armv7-probe.sh
       - name: Inspect ELF ABI and glibc requirements
         run: |
           readelf -h -A -d --version-info build/armv7/libbta_probe.so
