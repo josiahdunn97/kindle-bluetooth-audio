@@ -19,8 +19,7 @@ jobs:
           dpkg --add-architecture armhf
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross \
-            dpkg-dev
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross
       - uses: actions/checkout@v4
       - name: Build ARMv7 probe
         run: |
