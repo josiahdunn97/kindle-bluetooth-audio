@@ -1,42 +1,44 @@
-# Native ARMv7 audio engine decision
+# A2DP engine and transport decision
 
-## Device evidence (Colorsoft 5.19.6)
+## Confirmed Colorsoft environment
 
-The read-only diagnostic established:
+- Kindle Colorsoft, firmware 5.19.6, kernel 5.15.41-lab126, ARMv7 hard-float.
+- /mnt/us/koreader/luajit can load and call a native ARMv7 shared library through FFI. The on-device probe passed.
+- glibc is 2.35; loader is /lib/ld-linux-armhf.so.3.
+- GStreamer 1.20.6 provides Amazon's mixersink, filesink, audioconvert, and audioresample.
+- /dev/stpbt exists. acsbtfd and btmanagerd were observed running; audiomgrd was stopped/waiting.
+- No Python runtime, libsbc, or SBC encoder element was found in the inspected device paths.
+- /usr/lib/libbluetooth.so exists, but that does not prove it can use the MediaTek /dev/stpbt transport or provide an A2DP source.
 
-- `/mnt/us/koreader/luajit` runs and `require("ffi")` succeeds.
-- No Python executable, libpython, libsbc shared/static library, or sbcenc was found under the searched `/usr`, `/opt`, and `/mnt/us/koreader` trees.
-- GStreamer 1.20.6 has mixersink, filesink, audioconvert, and audioresample. Its registry reports only audio/x-sbc typefinding; no SBC encoder element was found.
-- No gcc, cc, make, or cmake command is installed on the Kindle.
-- `/dev/stpbt` exists. `/usr/lib/libbluetooth.so` exists, but this alone does not prove that it exposes the MediaTek controller transport needed by an A2DP source.
+## Engine direction
 
-## Decision
+Do not attempt to implement the full AVDTP/A2DP protocol stack from scratch in the small probe library. The more practical route is to package an isolated userspace Bluetooth engine (Bumble) as a standalone ARM executable and keep the KOReader plugin as its supervisor/UI. LuaJIT FFI remains useful for narrow native helpers, but the passing probe is not an audio engine.
 
-Do not port the upstream Python/Bumble application as the runtime. Implement a small native ARMv7 shared library and call it from the KOReader plugin through LuaJIT FFI. Build that library off-device using a cross toolchain matched to the Kindle ELF ABI and C library.
+The experimental upstream [A2DP pull request #247](https://github.com/zampierilucas/kindle-hid-passthrough/pull/247) contains a reference for a Bumble A2DP source, FIFO PCM intake, and libsbc encoding. It is still an unmerged experiment; its pull-request ARM build failed, and its code must not be treated as a verified Colorsoft solution. In particular:
+- Its build uses a bundled Python 3.11/Nuitka runtime because the Kindle has no Python.
+- Its SBC encoder currently initializes a fixed bitpool rather than consuming the negotiated peer bitpool. That must be corrected before relying on it.
+- Its audio interception targets legacy gst-launch-0.10, whereas this Colorsoft has GStreamer 1.20.6 and gst-launch-1.0.
+- Its MediaTek transport setup attempts to evict holders of /dev/stpbt and stop acsbtfd/btmanagerd through initctl. A standalone plugin therefore needs explicit ownership, state capture, bounded startup, and guaranteed restoration; it must never kill shared Wi-Fi/CONSYS processes or assume that the HCI device is free.
 
-The native component should initially have a narrow, testable interface:
+## SBC encoder
 
-1. PCM input and framing/resampling.
-2. SBC encoder initialization/configuration and frame encoding.
-3. A2DP media packetization with negotiated SBC parameters.
-4. Controller transport kept behind a separate interface until `/dev/stpbt` behavior is validated.
+BlueZ libsbc is the current encoder candidate. The repository now has a CI step to stage the Debian bullseye ARMHF runtime library and a LuaJIT FFI test that encodes one SBC frame. That artifact is not yet validated until CI succeeds and the library passes on the Colorsoft. Keep the library separate, include its LGPL-2.1 notices/source obligations, and derive the SBC configuration from AVDTP negotiation rather than hard-coding a bitpool.
 
-The Lua plugin owns UI, process lifecycle, status, and recovery. It must not perform raw Bluetooth controller I/O from the UI thread.
+## Audio path and lifecycle
 
-## SBC implementation
+The intended audio-only path is:
 
-Use BlueZ's SBC library (libsbc) as the primary encoder candidate. Its public API exposes `sbc_init`, `sbc_encode`, `sbc_get_codesize`, `sbc_get_frame_length`, and `sbc_finish`; the encoder accepts one complete SBC PCM block per call. BlueZ's repository identifies LGPL-2.1 licensing for the library. Keep it as a separately replaceable shared object, ship the applicable license and notices, and retain the corresponding source/build recipe. A Google `libsbc` fork is Apache-2.0 but its repository was archived in April 2026, so it is a fallback only if the BlueZ build proves unsuitable. Do not assume GStreamer audio/x-sbc typefinding means encoding is available. Do not hard-code bitpool 35: derive the selected configuration from AVDTP negotiation and enforce the peer's limits.
+1. KOReader/GStreamer 1.20.6 sends raw PCM from mixersink to a FIFO adapter.
+2. A permanent consumer owns the FIFO even when no Bluetooth sink is connected, discarding PCM while disconnected so playback producers never block.
+3. The A2DP engine resamples PCM, encodes SBC using the negotiated parameters, packetizes RTP, and streams over AVDTP.
+4. The plugin owns enable/disable, status, scan/pair/connect/disconnect, and recovery. It does not depend on HID/UHID or AVRCP.
 
-## ABI gate before cross-compiling
+Before any system integration, implement a transactional service supervisor that:
+- records which stock Bluetooth services were running before takeover;
+- stops only the services required to release /dev/stpbt, using their service manager;
+- refuses takeover if a critical shared connectivity process holds the transport;
+- verifies that the new engine opened and initialized the controller before changing audio routing;
+- restores the original GStreamer executable and restarts only services it stopped on every failure/disable path;
+- has an independent recovery command that works even if KOReader or the plugin crashes.
 
-The device ELF headers now identify ELF32, little-endian, ARM machine (0x28), EABI version 5, and the system loader `/lib/ld-linux-armhf.so.3`. This is strong evidence for an ARM hard-float userspace target (armhf). The first cross-build target should therefore be ARMv7-A, Linux EABI5, hard-float, but the exact libc baseline and required ARM attributes still need confirmation before linking. The first native build must match the ELF ABI and be tested with a harmless FFI load before any audio or Bluetooth operations. `scripts/elf-abi-doctor.sh` remains available for a fuller read-only report.
-
-## Safety boundary
-
-No build or test step in this milestone should stop audiomgrd, replace `/usr/bin/gst-launch-1.0`, alter Bluetooth pairing records, or open `/dev/stpbt` for writes. Keep VoiceView outside the initial scope.
-
-## Confirmed target details
-
-Follow-up device inspection confirms ARMv7 Processor rev 4, NEON, VFPv4, ARM hard-float loader `/lib/ld-linux-armhf.so.3`, and glibc `/lib/libc.so.6`. LuaJIT's dynamic dependencies resolve against that runtime. Use an ARMv7 hard-float Linux/glibc cross toolchain as the starting point. Do not assume the Kindle's glibc symbol-version baseline matches a current desktop distribution: inspect required symbol versions and link against an appropriately old sysroot or use a carefully controlled static strategy for the SBC component. Keep the shared library's external dependencies minimal, and verify with `readelf` plus an on-device FFI load before any live audio integration.
-
-The device's `/lib/libc.so.6` exposes version strings through `GLIBC_2.35` (the highest observed by `strings | grep '^GLIBC_'`). This is a useful upper-bound clue, not a complete symbol-version compatibility audit. The Kindle has `strings` but no `readelf` or `objdump`, so perform ELF and `GLIBC_*` requirement inspection on the build host. Prefer a sysroot no newer than glibc 2.35, and ideally match the Kindle's exact libc build once its reported GNU C Library version/build metadata is collected. Do not treat the version-string list alone as proof that every 2.35 symbol is available.
+Do not stop services, replace GStreamer binaries, or write to /dev/stpbt until the supervisor and rollback path are tested. Never read, export, or modify Amazon pairing secrets. Native VoiceView remains out of scope.
