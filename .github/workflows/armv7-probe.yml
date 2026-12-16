@@ -25,9 +25,10 @@ jobs:
           CC=arm-linux-gnueabihf-gcc sh scripts/build-armv7-probe.sh
       - name: Inspect ELF ABI and glibc requirements
         run: |
-          readelf -h -A -d --version-info build/armv7/libbta_probe.so
-          max_glibc=$(readelf --version-info build/armv7/libbta_probe.so | grep -Eo 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -1)
-          newest=$(printf '%s\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)
+          READELF=arm-linux-gnueabihf-readelf
+          "$READELF" -h -A -d --version-info build/armv7/libbta_probe.so
+          max_glibc=$("$READELF" --version-info build/armv7/libbta_probe.so | grep -Eo 'GLIBC_[0-9]+\\.[0-9]+' | sort -Vu | tail -1)
+          newest=$(printf '%s\\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)
           if [ "$newest" != GLIBC_2.35 ]; then
             echo "ERROR: probe requires $max_glibc, newer than Kindle glibc 2.35"
             exit 1
