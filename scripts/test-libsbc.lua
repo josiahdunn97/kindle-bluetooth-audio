@@ -2,9 +2,6 @@ local ffi = require("ffi")
 
 ffi.cdef[[
 typedef unsigned char uint8_t;
-typedef long ssize_t;
-typedef unsigned long size_t;
-
 typedef struct {
     unsigned long flags;
     uint8_t frequency;
@@ -17,8 +14,8 @@ typedef struct {
 } sbc_config_prefix;
 
 int sbc_init(void *sbc, unsigned long flags);
-ssize_t sbc_encode(void *sbc, const void *input, size_t input_len,
-                   void *output, size_t output_len, ssize_t *written);
+long sbc_encode(void *sbc, const void *input, unsigned long input_len,
+                void *output, unsigned long output_len, long *written);
 void sbc_finish(void *sbc);
 ]]
 
@@ -38,7 +35,7 @@ cfg.endian = 0
 
 local pcm = ffi.new("uint8_t[512]") -- one 16x8 joint-stereo PCM block
 local encoded = ffi.new("uint8_t[256]")
-local written = ffi.new("ssize_t[1]")
+local written = ffi.new("long[1]")
 local rc = lib.sbc_encode(state, pcm, 512, encoded, 256, written)
 lib.sbc_finish(state)
 assert(rc > 0 and written[0] > 0, "SBC frame encoding failed")
