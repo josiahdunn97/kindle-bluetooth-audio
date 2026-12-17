@@ -6,6 +6,7 @@ on:
     paths:
       - "koreader-plugin/**"
       - "tests/**"
+      - "engine/**"
       - ".github/workflows/plugin-package.yml"
 
 jobs:
@@ -40,6 +41,12 @@ jobs:
             done
       - name: Exercise plugin menu callback with isolated KOReader UI stubs
         run: lua5.1 tests/plugin_smoke.lua
+      - name: Test A2DP SBC negotiation and packet primitives
+        run: |
+          set -eu
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check bumble==0.0.226
+          .venv/bin/python -m unittest discover -s engine -p "test_*.py" -v
       - name: Validate and test transactional Bluetooth supervisor
         run: |
           set -eu
