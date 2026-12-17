@@ -28,6 +28,8 @@ LOG=$RUN_DIR/supervisor.log
 READY=$RUN_DIR/engine.ready
 STATUS=$RUN_DIR/engine.status
 ENGINE_PID_FILE=$RUN_DIR/engine.pid
+RECOVERY_SCRIPT=${BTA_RECOVERY_SCRIPT:-/mnt/us/btaudio/recover.sh}
+ENGINE_SCRIPT=$BASE_DIR/bin/engine/main.py
 WAIT_SECS=${BTA_WAIT_SECS:-35}
 
 say() {
@@ -94,6 +96,7 @@ write_state() {
         printf 'engine_pid=%s\n' "$4"
         printf 'gst_path=%s\n' "$5"
         printf 'gst_backup=%s\n' "$6"
+        printf 'engine_script=%s\n' "$ENGINE_SCRIPT"
     } > "$tmp" || return 1
     chmod 600 "$tmp" 2>/dev/null || :
     mv -f "$tmp" "$STATE"
@@ -104,6 +107,9 @@ engine_is_ours() {
     [ -n "$pid" ] || return 1
     [ -r "$PROC_ROOT/$pid/cmdline" ] || return 1
     cmdline=$(tr '\000' ' ' < "$PROC_ROOT/$pid/cmdline" 2>/dev/null || :)
+    printf '%s' "$cmdline" | grep -Fq "$ENGINE" && return 0
+    recorded_script=$(read_state engine_script 2>/dev/null || :)
+    [ -n "$recorded_script" ] && printf '%s' "$cmdline" | grep -Fq "$recorded_script" && return 0
     printf '%s' "$cmdline" | grep -Fq "$BASE_DIR/bin/engine/main.py" && return 0
     # Retain compatibility with an older Nuitka experimental bundle.
     printf '%s' "$cmdline" | grep -Fq "$BASE_DIR/bin/engine.dist/main.bin"
@@ -212,6 +218,23 @@ holders_of_device() {
     if [ "$found" = 1 ]; then return 0; else return 1; fi
 }
 
+install_recovery_copy() {
+    recovery_dir=$(dirname "$RECOVERY_SCRIPT")
+    mkdir -p "$recovery_dir" || {
+        fail "could not create persistent recovery directory: $recovery_dir"
+        return 1
+    }
+    recovery_tmp=$RECOVERY_SCRIPT.new
+    cp "$SELF_DIR/bta-supervisor.sh" "$recovery_tmp" &&
+        chmod 700 "$recovery_tmp" &&
+        mv -f "$recovery_tmp" "$RECOVERY_SCRIPT" || {
+            rm -f "$recovery_tmp"
+            fail "could not install standalone recovery script: $RECOVERY_SCRIPT"
+            return 1
+        }
+    say "Persistent recovery script installed at $RECOVERY_SCRIPT"
+}
+
 preflight() {
     is_root || { fail "must run as root"; return 1; }
     [ -c "$DEVICE" ] || { fail "$DEVICE is not a character device"; return 1; }
@@ -244,6 +267,7 @@ do_start() {
         return 1
     fi
     preflight || return 1
+    install_recovery_copy || return 1
 
     bt_was=0
     acs_was=0
