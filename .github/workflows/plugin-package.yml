@@ -74,6 +74,9 @@ jobs:
             done
       - name: Exercise plugin menu callback with isolated KOReader UI stubs
         run: lua5.1 tests/plugin_smoke.lua
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Test A2DP SBC negotiation and packet primitives
         run: |
           set -eu
