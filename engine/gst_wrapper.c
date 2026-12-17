@@ -65,7 +65,7 @@ static int engine_is_healthy(void) {
     fclose(f);
     for (size_t j = 0; j < n; ++j) if (cmdline[j] == '\0') cmdline[j] = ' ';
     cmdline[n] = '\0';
-    if (!strstr(cmdline, "engine.dist/main.bin")) return 0;
+    if (!strstr(cmdline, "/engine/main.py")) return 0;
 
     if (stat(STATUS, &st) != 0) return 0;
     if (time(NULL) - st.st_mtime > 10) return 0;
