@@ -30,7 +30,7 @@ grep -Fxq "$TMP/gst-wrapper.bta-orig" "$TMP/fallback.argv0"
 grep -q '^mixersink$' "$TMP/fallback.args"
 
 # Emulate the supervised engine process and its fresh heartbeat.
-bash -c 'exec -a engine.dist/main.bin sleep 60' &
+bash -c 'exec -a /tmp/engine/main.py sleep 60' &
 ENGINE_PID=$!
 printf '%s\n' "$ENGINE_PID" > "$TMP/engine.pid"
 : > "$TMP/engine.ready"
