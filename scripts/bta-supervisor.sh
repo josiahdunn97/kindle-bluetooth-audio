@@ -209,6 +209,7 @@ preflight() {
     [ -x "$ENGINE" ] || { fail "Bluetooth engine missing: $ENGINE"; return 1; }
     [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
     [ -n "$GST_PATH" ] && [ -x "$GST_PATH" ] || { fail "gst-launch-1.0 executable not found"; return 1; }
+    [ -w "$(dirname "$GST_PATH")" ] || { fail "GStreamer launcher directory is not writable"; return 1; }
     [ ! -e "$GST_BACKUP" ] || { fail "stale GStreamer backup exists; run emergency recovery first"; return 1; }
     "$ENGINE" --preflight >> "$LOG" 2>&1 || {
         fail "Bluetooth engine preflight failed; stock services left untouched"
