@@ -111,6 +111,11 @@ run_scheduled()
 assert(executed_shell_commands[#executed_shell_commands]:find("/scan", 1, true),
     "scan did not invoke engine API")
 
+menu.bluetooth_audio_reconnect.callback()
+run_scheduled()
+assert(executed_shell_commands[#executed_shell_commands]:find("/reconnect", 1, true),
+    "reconnect did not invoke engine API")
+
 menu.bluetooth_audio_disconnect.callback()
 run_scheduled()
 assert(executed_shell_commands[#executed_shell_commands]:find("/disconnect", 1, true),
