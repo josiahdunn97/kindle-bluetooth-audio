@@ -100,5 +100,12 @@ grep -q "original-gst-launch" "$TMP/gst-launch"
 [ ! -e "$TMP/run/gst-launch-1.0.orig" ]
 [ ! -e "$TMP/run/takeover.state" ]
 
+# Recovery also repairs a backup left behind if state metadata was lost.
+cp -p "$TMP/gst-launch" "$TMP/run/gst-launch-1.0.orig"
+cp "$TMP/gst-wrapper" "$TMP/gst-launch"
+sh "$ROOT/scripts/bta-supervisor.sh" recover >/dev/null
+grep -q "original-gst-launch" "$TMP/gst-launch"
+[ ! -e "$TMP/run/gst-launch-1.0.orig" ]
+
 echo "PASS: missing backend is rejected before stock services are touched"
 echo "PASS: takeover, GStreamer wrapper, and rollback restore original state"
