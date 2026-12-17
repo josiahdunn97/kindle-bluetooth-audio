@@ -23,9 +23,10 @@ echo "Downloading pinned CPython ARMv7 runtime..."
 curl --fail --location --retry 3 --retry-delay 2 "$PYTHON_URL" -o "$ARCHIVE"
 echo "$PYTHON_SHA256  $ARCHIVE" | sha256sum -c -
 
-tar -xzf "$ARCHIVE" -C "$TMP" python/install
-test -x "$TMP/python/install/bin/python3.11"
-cp -a "$TMP/python/install/." "$RUNTIME/"
+# install_only_stripped archives already rewrite python/install/* to python/*.
+tar -xzf "$ARCHIVE" -C "$TMP" python
+test -x "$TMP/python/bin/python3.11"
+cp -a "$TMP/python/." "$RUNTIME/"
 
 echo "Installing pure-Python Bumble and runtime dependencies..."
 python3 -m pip install --disable-pip-version-check --no-deps \
