@@ -318,7 +318,7 @@ class AudioEngine:
                 await asyncio.wait_for(self.connection.authenticate(), timeout=30)
                 await asyncio.wait_for(self.connection.encrypt(), timeout=15)
                 version = await asyncio.wait_for(
-                    find_avdtp_service_with_connection(self.device, self.connection), timeout=15
+                    find_avdtp_service_with_connection(self.connection), timeout=15
                 )
                 if not version:
                     raise RuntimeError("Remote device does not expose an A2DP service")
