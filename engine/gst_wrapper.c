@@ -7,11 +7,21 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef ORIGINAL
 #define ORIGINAL "/mnt/us/btaudio/run/gst-launch-1.0.orig"
-#define READY    "/mnt/us/btaudio/run/engine.ready"
-#define PIDFILE  "/mnt/us/btaudio/run/engine.pid"
-#define STATUS   "/mnt/us/btaudio/run/engine.status"
+#endif
+#ifndef READY
+#define READY "/mnt/us/btaudio/run/engine.ready"
+#endif
+#ifndef PIDFILE
+#define PIDFILE "/mnt/us/btaudio/run/engine.pid"
+#endif
+#ifndef STATUS
+#define STATUS "/mnt/us/btaudio/run/engine.status"
+#endif
+#ifndef PCM_FIFO
 #define PCM_FIFO "/tmp/kindle_audio.fifo"
+#endif
 #define MAX_ARGS 4096
 
 static int engine_is_healthy(void) {
