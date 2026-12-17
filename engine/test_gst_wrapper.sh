@@ -17,7 +17,7 @@ printf '%s\n' "$@" > "$ARGS_FILE"
 ORIGINAL
 chmod +x "$TMP/gst-wrapper.bta-orig"
 
-cc -O2 \
+cc -Wall -Wextra -Werror -O2 \
   -DREADY="\"$TMP/engine.ready\"" \
   -DPIDFILE="\"$TMP/engine.pid\"" \
   -DSTATUS="\"$TMP/engine.status\"" \
