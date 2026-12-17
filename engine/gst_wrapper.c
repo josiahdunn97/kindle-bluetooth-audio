@@ -105,7 +105,7 @@ int main(int argc, char **argv) {
         next_argv[out++] = "!";
         next_argv[out++] = "filesink";
         next_argv[out++] = "location=" PCM_FIFO;
-        next_argv[out++] = "sync=false";
+        next_argv[out++] = "sync=true";
 
         /* Drop mixersink-specific properties after the element name. */
         while (i + 1 < argc && strcmp(argv[i + 1], "!") != 0) ++i;
