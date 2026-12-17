@@ -31,7 +31,7 @@ cp -a "$TMP/python/." "$RUNTIME/"
 
 echo "Installing pure-Python Bumble and runtime dependencies..."
 python3 -m pip install --disable-pip-version-check --no-deps --no-compile --only-binary=:all: \
-  --target "$SITE" pyee==13.0.0 typing_extensions==4.15.0 bumble==0.0.226
+  --target "$SITE" pyee==13.0.0 typing_extensions==4.15.0 pycparser==2.23 bumble==0.0.226
 
 echo "Installing the CPython 3.11 ARMv7 cryptography wheel..."
 printf '%s\n' \
@@ -42,6 +42,12 @@ python3 -m pip install --disable-pip-version-check --no-deps --no-compile --requ
   --platform manylinux_2_28_armv7l \
   --implementation cp --python-version 3.11 --abi abi3 \
   --target "$SITE" -r "$TMP/armv7-requirements.txt"
+
+echo "Installing the pinned ARMv7 CFFI backend from piwheels..."
+python3 -m pip install --disable-pip-version-check --no-deps --no-compile \
+  --only-binary=:all: --index-url https://www.piwheels.org/simple \
+  --platform linux_armv7l --implementation cp --python-version 3.11 --abi cp311 \
+  --target "$SITE" cffi==2.0.0
 
 cp "$ROOT/engine/main.py" "$OUT/engine/main.py"
 cp "$ROOT/engine/audio.py" "$OUT/engine/audio.py"
@@ -72,7 +78,7 @@ fi
 PYTHONHOME="$RUNTIME" PYTHONPATH="$OUT/engine" \
 LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
   "$QEMU_ARM" -L /usr/arm-linux-gnueabihf "$RUNTIME/bin/python3.11" -c \
-  'import audioop, bumble, cryptography; import bumble.crypto as bc; import bumble.crypto.cryptography as cc; print("Bumble crypto backend:", bc.EccKey.__module__); print("cryptography version:", cryptography.__version__); assert bc.EccKey is cc.EccKey, "Bumble selected its built-in crypto fallback"; print("PASS: ARM Python, Bumble cryptography backend and audioop imports")'
+  'import audioop, bumble, cryptography, cffi, _cffi_backend; import bumble.crypto as bc; import bumble.crypto.cryptography as cc; print("Bumble crypto backend:", bc.EccKey.__module__); print("cryptography version:", cryptography.__version__); print("CFFI version:", cffi.__version__); assert bc.EccKey is cc.EccKey, "Bumble selected its built-in crypto fallback"; print("PASS: ARM Python, Bumble cryptography/CFFI backend and audioop imports")'
 PYTHONHOME="$RUNTIME" PYTHONPATH="$OUT/engine" \
 LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
   "$QEMU_ARM" -L /usr/arm-linux-gnueabihf "$RUNTIME/bin/python3.11" \
