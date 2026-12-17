@@ -14,6 +14,7 @@ import ctypes.util
 import json
 import logging
 import os
+import re
 import signal
 import stat
 import threading
@@ -308,6 +309,8 @@ class AudioEngine:
     async def connect_and_stream(self, address: str):
         if self.device is None:
             raise RuntimeError("Bluetooth controller is not initialized")
+        if not re.fullmatch(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}", address):
+            raise ValueError("invalid Bluetooth address")
         async with self._operation_lock:
             await self.disconnect()
             self.set_status(state="connecting", error=None, device=address)
@@ -409,7 +412,11 @@ class AudioEngine:
         )
 
     async def run(self):
-        os.makedirs(self.data_dir, exist_ok=True)
+        os.makedirs(self.data_dir, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(self.data_dir, 0o700)
+        except OSError:
+            pass
         await self.open_controller()
         self.api = ControlServer(self)
         self.api.start()
