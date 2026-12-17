@@ -291,6 +291,17 @@ class AudioEngine:
                 await self.device.stop_discovery()
             finally:
                 self.device.remove_listener("inquiry_result", on_result)
+            # Classic inquiry responses often omit the friendly name. Request
+            # it only for a small bounded set so a scan cannot hang on sleepers.
+            for item in list(self.discovered.values())[:8]:
+                if item["name"] == "Unknown":
+                    try:
+                        item["name"] = await asyncio.wait_for(
+                            self.device.request_remote_name(Address(item["address"])),
+                            timeout=3,
+                        )
+                    except Exception:
+                        pass
             self.set_status(state="ready")
             return list(self.discovered.values())
 
