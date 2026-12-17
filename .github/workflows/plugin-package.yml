@@ -46,7 +46,9 @@ jobs:
           set -eu
           python3 -m venv .venv
           .venv/bin/pip install --disable-pip-version-check bumble==0.0.226
+          .venv/bin/python -m py_compile engine/*.py
           .venv/bin/python -m unittest discover -s engine -p "test_*.py" -v
+          .venv/bin/python engine/main.py --help >/dev/null
       - name: Validate and test transactional Bluetooth supervisor
         run: |
           set -eu
