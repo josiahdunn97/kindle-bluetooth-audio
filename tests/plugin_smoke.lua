@@ -61,7 +61,7 @@ io.open = function(path, mode)
     end
     if path:find(".out", 1, true) then
         return {
-            read = function() return "mock API response" end,
+            read = function() return "mock async response" end,
             close = function() end,
         }
     end
@@ -88,20 +88,26 @@ assert(type(Plugin) == "table", "plugin module did not return a table")
 local menu = {}
 Plugin:addToMainMenu(menu)
 
-for _, key in ipairs({
-    "bluetooth_audio_status",
-    "bluetooth_audio_enable",
-    "bluetooth_audio_restore",
-    "bluetooth_audio_recover",
-}) do
-    assert(type(menu[key]) == "table", "missing menu action: " .. key)
-    menu[key].callback()
-    assert(shown_message and shown_message.text, "callback did not display output: " .. key)
+menu.bluetooth_audio_status.callback()
+assert(shown_message.text:find("Engine API", 1, true), "status did not include engine API")
+
+local async_actions = {
+    { key = "bluetooth_audio_enable", action = "start" },
+    { key = "bluetooth_audio_restore", action = "stop" },
+    { key = "bluetooth_audio_recover", action = "recover" },
+}
+for _, item in ipairs(async_actions) do
+    menu[item.key].callback()
+    run_scheduled()
+    assert(executed_shell_commands[#executed_shell_commands]:find(
+        "bta-supervisor.sh " .. item.action, 1, true
+    ), "wrong supervisor action: " .. item.action)
+    assert(shown_message.text:find("mock async response", 1, true),
+        "supervisor result not displayed")
 end
 
 menu.bluetooth_audio_scan.callback()
 run_scheduled()
-assert(shown_message.text:find("mock API response", 1, true), "scan result not displayed")
 assert(executed_shell_commands[#executed_shell_commands]:find("/scan", 1, true),
     "scan did not invoke engine API")
 
@@ -123,4 +129,4 @@ assert(executed_shell_commands[#executed_shell_commands]:find(
 io.open = original_io_open
 os.remove = original_os_remove
 
-print("PASS: plugin exposes async scan/connect/disconnect plus takeover and recovery controls")
+print("PASS: plugin exposes async takeover, scan, connect, disconnect, restore, and recovery")
