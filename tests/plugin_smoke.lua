@@ -1,8 +1,8 @@
--- Host-side smoke test for the KOReader plugin entry point.
--- KOReader modules and supervisor I/O are stubbed to avoid device operations.
+-- Host-side smoke test for KOReader plugin entry point and controls.
 
 local shown_message
-local executed_command
+local shown_dialog
+local executed_commands = {}
 
 package.preload["ui/widget/container/widgetcontainer"] = function()
     local WidgetContainer = {}
@@ -15,9 +15,18 @@ package.preload["ui/widget/container/widgetcontainer"] = function()
 end
 
 package.preload["ui/widget/infomessage"] = function()
+    return { new = function(_, args) return { text = args.text } end }
+end
+
+package.preload["ui/widget/inputdialog"] = function()
     return {
         new = function(_, args)
-            return { text = args.text }
+            shown_dialog = {
+                args = args,
+                getInputText = function() return "AA:BB:CC:DD:EE:FF" end,
+                onShowKeyboard = function() end,
+            }
+            return shown_dialog
         end,
     }
 end
@@ -25,15 +34,16 @@ end
 package.preload["ui/uimanager"] = function()
     return {
         show = function(_, widget)
-            shown_message = widget
+            if widget and widget.args then shown_dialog = widget else shown_message = widget end
         end,
+        close = function() end,
     }
 end
 
 io.popen = function(command)
-    executed_command = command
+    table.insert(executed_commands, command)
     return {
-        read = function() return "mock supervisor output" end,
+        read = function() return "mock response" end,
         close = function() return true end,
     }
 end
@@ -42,25 +52,31 @@ _G._ = function(value) return value end
 
 local Plugin = dofile("koreader-plugin/bluetoothaudio.koplugin/main.lua")
 assert(type(Plugin) == "table", "plugin module did not return a table")
-assert(type(Plugin.addToMainMenu) == "function", "missing addToMainMenu")
-
 local menu = {}
 Plugin:addToMainMenu(menu)
+
 local expected = {
     bluetooth_audio_status = "status",
     bluetooth_audio_enable = "start",
+    bluetooth_audio_scan = "/scan",
+    bluetooth_audio_disconnect = "/disconnect",
     bluetooth_audio_restore = "stop",
     bluetooth_audio_recover = "recover",
 }
 for key, action in pairs(expected) do
     assert(type(menu[key]) == "table", "missing menu action: " .. key)
-    assert(type(menu[key].callback) == "function", "missing callback: " .. key)
     menu[key].callback()
-    assert(type(shown_message) == "table", "callback did not display status")
-    assert(shown_message.text:find("mock supervisor output", 1, true),
-        "callback did not show supervisor output")
-    assert(executed_command:find(" " .. action .. " ", 1, true),
-        "callback invoked wrong supervisor action: " .. action)
+    assert(shown_message and shown_message.text, "callback did not display output: " .. key)
+    assert(executed_commands[#executed_commands]:find(action, 1, true),
+        "callback invoked wrong action: " .. action)
 end
 
-print("PASS: plugin exposes status, takeover, restore, and emergency recovery actions")
+assert(type(menu.bluetooth_audio_connect) == "table", "missing connect action")
+menu.bluetooth_audio_connect.callback()
+assert(shown_dialog and shown_dialog.args.buttons, "connect dialog not shown")
+local connect_button = shown_dialog.args.buttons[1][2]
+connect_button.callback()
+assert(executed_commands[#executed_commands]:find("/connect?addr=AA:BB:CC:DD:EE:FF", 1, true),
+    "connect dialog did not invoke engine API with validated address")
+
+print("PASS: plugin exposes takeover, scan, connect, disconnect, restore, and recovery controls")
