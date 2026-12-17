@@ -50,7 +50,7 @@ jobs:
       - name: Install Lua and native test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.1 zip unzip libsbc-dev
+          sudo apt-get install -y lua5.1 zip unzip libsbc-dev build-essential
       - name: Check against KOReader 2026.07.1 source tree
         uses: actions/checkout@v4
         with:
@@ -85,6 +85,11 @@ jobs:
           .venv/bin/python -m py_compile engine/*.py
           .venv/bin/python -m unittest discover -s engine -p "test_*.py" -v
           .venv/bin/python engine/main.py --help >/dev/null
+      - name: Test GStreamer wrapper routing and fallback
+        run: |
+          set -eu
+          sh -n engine/test_gst_wrapper.sh
+          sh engine/test_gst_wrapper.sh
       - name: Validate and test transactional Bluetooth supervisor
         run: |
           set -eu
