@@ -221,6 +221,7 @@ class AudioEngine:
         }
         self._shutdown = asyncio.Event()
         self._operation_lock = asyncio.Lock()
+        self.media_ready = asyncio.Event()
         self._heartbeat_task = None
 
     def publish_status(self):
@@ -375,8 +376,12 @@ class AudioEngine:
                 self.stream = await asyncio.wait_for(
                     self.avdtp.create_stream(source, sink), timeout=20
                 )
+                self.media_ready.clear()
                 self.pcm.set_streaming(True)
                 await asyncio.wait_for(self.stream.start(), timeout=15)
+                # Do not report streaming until the RTP channel is open and
+                # its peer MTU has been applied to the SBC packetizer.
+                await asyncio.wait_for(self.media_ready.wait(), timeout=5)
                 self.set_status(
                     state="streaming", connected=True, streaming=True,
                     device=address, sample_rate=negotiated.sample_rate,
@@ -404,6 +409,7 @@ class AudioEngine:
             "A2DP media channel ready: peer MTU=%d, SBC frames/packet=%d",
             packetizer.peer_mtu, packetizer.frames_per_packet,
         )
+        self.media_ready.set()
         while True:
             frames = []
             for _ in range(packetizer.frames_per_packet):
