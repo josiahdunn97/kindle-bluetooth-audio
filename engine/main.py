@@ -524,6 +524,8 @@ class ControlServer:
             "engine": self.engine, "engine_loop": loop,
         })
         self.server = ThreadingHTTPServer((API_HOST, API_PORT), handler)
+        self.server.daemon_threads = True
+        self.server.block_on_close = False
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
