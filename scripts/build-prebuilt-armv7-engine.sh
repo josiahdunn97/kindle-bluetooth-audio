@@ -58,6 +58,21 @@ echo "Cross-compiling static ARMv7 GStreamer wrapper..."
 arm-linux-gnueabihf-gcc -static -s -O2 -Wall -Wextra -Werror \
   "$ROOT/engine/gst_wrapper.c" -o "$OUT/gst-launch-1.0"
 
+echo "Smoke-testing the ARM runtime under QEMU..."
+QEMU_ARM=$(command -v qemu-arm-static || command -v qemu-arm || true)
+if [ -z "$QEMU_ARM" ]; then
+  echo "ERROR: qemu-arm-static or qemu-arm is required for the cross-runtime smoke test" >&2
+  exit 1
+fi
+PYTHONHOME="$RUNTIME" PYTHONPATH="$OUT/engine" \
+LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
+  "$QEMU_ARM" -L /usr/arm-linux-gnueabihf "$RUNTIME/bin/python3.11" -c \
+  'import audioop, bumble, cryptography; from bumble.crypto import EccKey; assert EccKey.__module__ == "bumble.crypto.cryptography"; print("PASS: ARM Python, Bumble, cryptography and audioop imports")'
+PYTHONHOME="$RUNTIME" PYTHONPATH="$OUT/engine" \
+LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
+  "$QEMU_ARM" -L /usr/arm-linux-gnueabihf "$RUNTIME/bin/python3.11" \
+  "$OUT/engine/main.py" --help >/dev/null
+
 file "$OUT/python/bin/python3.11" "$OUT/gst-launch-1.0"
 readelf -h "$OUT/python/bin/python3.11" | grep -E 'Class:|Machine:'
 readelf -h "$OUT/gst-launch-1.0" | grep -E 'Class:|Machine:'
