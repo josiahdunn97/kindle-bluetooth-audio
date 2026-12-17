@@ -1,4 +1,4 @@
-name: KOReader plugin package and smoke tests
+name: KOReader plugin package and ARMv7 A2DP engine
 
 on:
   workflow_dispatch:
@@ -7,14 +7,46 @@ on:
       - "koreader-plugin/**"
       - "tests/**"
       - "engine/**"
+      - "scripts/**"
       - ".github/workflows/plugin-package.yml"
 
 jobs:
-  validate-and-package:
+  build-armv7-engine:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Lua syntax checker
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - uses: docker/setup-buildx-action@v3
+      - name: Build standalone ARMv7 Bumble engine
+        run: |
+          set -eu
+          mkdir -p build/engine
+          docker buildx build --platform linux/arm/v7 --file engine/Dockerfile.armv7 --output type=local,dest=build/engine .
+          mkdir -p build/engine/bin
+          mv build/engine/main.dist build/engine/bin/engine.dist
+          cat > build/engine/bin/bta-engine <<'SH'
+          #!/bin/sh
+          HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          exec "$HERE/engine.dist/ld-linux-armhf.so.3" --library-path "$HERE/engine.dist" "$HERE/engine.dist/main.bin" "$@"
+          SH
+          chmod +x build/engine/bin/bta-engine
+          readelf -h build/engine/bin/engine.dist/main.bin
+          file build/engine/bin/engine.dist/main.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kindle-a2dp-engine-armv7
+          path: build/engine/bin/
+          if-no-files-found: error
+          retention-days: 30
+
+  validate-and-package:
+    needs: build-armv7-engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua and native test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y lua5.1 zip unzip libsbc-dev
