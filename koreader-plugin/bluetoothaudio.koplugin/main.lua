@@ -129,7 +129,7 @@ function BluetoothAudio:_connect_dialog()
                         end
                         UIManager:close(dialog)
                         self:_show(_("Bluetooth connection"), _("Connecting and negotiating A2DP…"))
-                        run_api_async("/connect?addr=" .. address, 90, function(output)
+                        run_api_async("/connect?addr=" .. address, 180, function(output)
                             self:_show(_("Bluetooth connection"), output)
                         end)
                     end,
@@ -177,6 +177,16 @@ function BluetoothAudio:addToMainMenu(menu_items)
         sorting_hint = "tools",
         callback = function()
             self:_connect_dialog()
+        end,
+    }
+    menu_items.bluetooth_audio_reconnect = {
+        text = _("Bluetooth Audio: Reconnect Last"),
+        sorting_hint = "tools",
+        callback = function()
+            self:_show(_("Bluetooth Reconnect"), _("Reconnecting to the last paired device…"))
+            run_api_async("/reconnect", 180, function(output)
+                self:_show(_("Bluetooth Reconnect"), output)
+            end)
         end,
     }
     menu_items.bluetooth_audio_disconnect = {
