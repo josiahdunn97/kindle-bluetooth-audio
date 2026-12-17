@@ -19,26 +19,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
+      - uses: actions/setup-python@v5
         with:
-          platforms: arm
-      - uses: docker/setup-buildx-action@v3
-      - name: Build standalone ARMv7 Bumble engine
+          python-version: "3.11"
+      - name: Install ARM hard-float cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+      - name: Assemble precompiled ARMv7 Python engine
         run: |
           set -eu
-          mkdir -p build/engine
-          docker buildx build --platform linux/arm/v7 --file engine/Dockerfile.armv7 --output type=local,dest=build/engine .
-          mkdir -p build/engine/bin
-          mv build/engine/main.dist build/engine/bin/engine.dist
-          mv build/engine/gst-launch-1.0 build/engine/bin/gst-launch-1.0
-          cat > build/engine/bin/bta-engine <<'SH'
-          #!/bin/sh
-          HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-          exec "$HERE/engine.dist/ld-linux-armhf.so.3" --library-path "$HERE/engine.dist" "$HERE/engine.dist/main.bin" "$@"
-          SH
-          chmod +x build/engine/bin/bta-engine
-          readelf -h build/engine/bin/engine.dist/main.bin
-          file build/engine/bin/engine.dist/main.bin
+          sh -n scripts/build-prebuilt-armv7-engine.sh
+          sh scripts/build-prebuilt-armv7-engine.sh build/engine/bin
       - uses: actions/upload-artifact@v4
         with:
           name: kindle-a2dp-engine-armv7
@@ -118,9 +110,7 @@ jobs:
           mkdir -p dist
           mkdir -p koreader-plugin/bluetoothaudio.koplugin/bin
           cp scripts/bta-supervisor.sh koreader-plugin/bluetoothaudio.koplugin/bin/bta-supervisor.sh
-          cp engine-bundle/bta-engine koreader-plugin/bluetoothaudio.koplugin/bin/bta-engine
-          cp engine-bundle/gst-launch-1.0 koreader-plugin/bluetoothaudio.koplugin/bin/gst-launch-1.0
-          cp -a engine-bundle/engine.dist koreader-plugin/bluetoothaudio.koplugin/bin/engine.dist
+          cp -a engine-bundle/. koreader-plugin/bluetoothaudio.koplugin/bin/
           cd koreader-plugin
           zip -r ../dist/bluetoothaudio-koplugin-experimental-v0.5.zip bluetoothaudio.koplugin
           cd ..
