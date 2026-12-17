@@ -1,0 +1,40 @@
+# ARMv7 hard-float standalone Bumble A2DP engine.
+# Built under QEMU; the resulting runtime is isolated from KOReader.
+FROM arm32v7/python:3.11-slim-bookworm
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential patchelf python3-dev libffi-dev libssl-dev zlib1g-dev \
+    rustc cargo libsbc-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python -m pip install --no-cache-dir \
+    nuitka ordered-set zstandard bumble==0.0.226
+
+WORKDIR /src
+COPY engine/ /src/engine/
+
+RUN python -m nuitka \
+    --mode=standalone \
+    --jobs=2 \
+    --output-dir=/out \
+    --output-filename=main.bin \
+    --include-package=bumble \
+    --include-module=audio \
+    --python-flag=no_docstrings \
+    /src/engine/main.py
+
+# The target Kindle's glibc is older than Bookworm's. Bundle this runtime's
+# loader and core glibc alongside Nuitka's extension modules.
+RUN set -eu; \
+    DIST=/out/main.dist; \
+    cp /lib/ld-linux-armhf.so.3 "$DIST/ld-linux-armhf.so.3"; \
+    for lib in libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 \
+               libutil.so.1 libresolv.so.2 libnss_dns.so.2 libnss_files.so.2 \
+               libz.so.1 libsbc.so.1; do \
+        src=$(find /lib /usr/lib -name "$lib" 2>/dev/null | head -1); \
+        if [ -n "$src" ]; then cp -L "$src" "$DIST/$lib"; fi; \
+    done; \
+    chmod +x "$DIST/main.bin"; \
+    file "$DIST/main.bin" "$DIST/ld-linux-armhf.so.3"; \
+    arm_flag=$(readelf -h "$DIST/main.bin" | grep 'Machine:'); \
+    echo "$arm_flag"
