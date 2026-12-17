@@ -5,14 +5,14 @@ set -eu
 
 PYTHON_RELEASE=20261215
 PYTHON_VERSION=3.11.18
-PYTHON_ARCHIVE="cpython-\${PYTHON_VERSION}+\${PYTHON_RELEASE}-armv7-unknown-linux-gnueabihf-install_only_stripped.tar.gz"
-PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/\${PYTHON_RELEASE}/\${PYTHON_ARCHIVE}"
+PYTHON_ARCHIVE="cpython-${PYTHON_VERSION}+${PYTHON_RELEASE}-armv7-unknown-linux-gnueabihf-install_only_stripped.tar.gz"
+PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_RELEASE}/${PYTHON_ARCHIVE}"
 PYTHON_SHA256=5e06b0814fe58e176ada96220ae17f099fc30b6761b9c979ab37d849697a77be
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-OUT=\${1:-$ROOT/build/engine/bin}
+OUT=${1:-$ROOT/build/engine/bin}
 case "$OUT" in /*) ;; *) OUT="$ROOT/$OUT" ;; esac
-TMP=\${TMPDIR:-/tmp}/kindle-bta-build
+TMP=${TMPDIR:-/tmp}/kindle-bta-build
 ARCHIVE=$TMP/$PYTHON_ARCHIVE
 RUNTIME=$OUT/python
 SITE=$RUNTIME/lib/python3.11/site-packages
@@ -72,7 +72,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export PYTHONHOME="$HERE/python"
 export PYTHONPATH="$HERE/engine"
 export PYTHONNOUSERSITE=1
-export LD_LIBRARY_PATH="$HERE/python/lib\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$HERE/python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$HERE/python/bin/python3.11" "$HERE/engine/main.py" "$@"
 LAUNCHER
 chmod 755 "$OUT/bta-engine"
