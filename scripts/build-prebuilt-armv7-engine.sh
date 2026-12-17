@@ -72,7 +72,7 @@ fi
 PYTHONHOME="$RUNTIME" PYTHONPATH="$OUT/engine" \
 LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
   "$QEMU_ARM" -L /usr/arm-linux-gnueabihf "$RUNTIME/bin/python3.11" -c \
-  'import audioop, bumble, cryptography; from bumble.crypto import EccKey; assert EccKey.__module__ == "bumble.crypto.cryptography"; print("PASS: ARM Python, Bumble, cryptography and audioop imports")'
+  'import audioop, bumble, cryptography; import bumble.crypto as bc; import bumble.crypto.cryptography as cc; print("Bumble crypto backend:", bc.EccKey.__module__); print("cryptography version:", cryptography.__version__); assert bc.EccKey is cc.EccKey, "Bumble selected its built-in crypto fallback"; print("PASS: ARM Python, Bumble cryptography backend and audioop imports")'
 PYTHONHOME="$RUNTIME" PYTHONPATH="$OUT/engine" \
 LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
   "$QEMU_ARM" -L /usr/arm-linux-gnueabihf "$RUNTIME/bin/python3.11" \
