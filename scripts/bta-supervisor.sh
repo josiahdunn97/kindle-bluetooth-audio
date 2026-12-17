@@ -28,7 +28,7 @@ LOG=$RUN_DIR/supervisor.log
 READY=$RUN_DIR/engine.ready
 STATUS=$RUN_DIR/engine.status
 ENGINE_PID_FILE=$RUN_DIR/engine.pid
-WAIT_SECS=${BTA_WAIT_SECS:-15}
+WAIT_SECS=${BTA_WAIT_SECS:-35}
 
 say() {
     printf '%s\n' "$*"
