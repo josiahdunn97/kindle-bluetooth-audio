@@ -290,8 +290,11 @@ class AudioEngine:
             try:
                 await self.device.start_discovery()
                 await asyncio.sleep(max(2.0, min(float(duration), 20.0)))
-                await self.device.stop_discovery()
             finally:
+                try:
+                    await self.device.stop_discovery()
+                except Exception:
+                    pass
                 self.device.remove_listener("inquiry_result", on_result)
             # Classic inquiry responses often omit the friendly name. Request
             # it only for a small bounded set so a scan cannot hang on sleepers.
