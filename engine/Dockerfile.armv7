@@ -37,7 +37,10 @@ RUN set -eu; \
     chmod +x "$DIST/main.bin"; \
     file "$DIST/main.bin" "$DIST/ld-linux-armhf.so.3"; \
     arm_flag=$(readelf -h "$DIST/main.bin" | grep 'Machine:'); \
-    echo "$arm_flag"
+    echo "$arm_flag"; \
+    gcc -O2 -static -s -o /out/gst-launch-1.0 /src/engine/gst_wrapper.c; \
+    file /out/gst-launch-1.0
 
 FROM scratch
 COPY --from=0 /out/main.dist /main.dist
+COPY --from=0 /out/gst-launch-1.0 /gst-launch-1.0
