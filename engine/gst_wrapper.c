@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
     next_argv = calloc((size_t)argc + 16, sizeof(char *));
     if (!next_argv) exec_original(argc, argv);
     if (!original_path[0]) exec_original(argc, argv);
-    next_argv[out++] = original_path;
+    next_argv[out++] = argv[0];
 
     for (i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "mixersink") != 0) {
