@@ -10,14 +10,13 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-cat > "$TMP/original-gst" <<'ORIGINAL'
+cat > "$TMP/gst-wrapper.bta-orig" <<'ORIGINAL'
 #!/bin/sh
 printf '%s\n' "$@" > "$ARGS_FILE"
 ORIGINAL
-chmod +x "$TMP/original-gst"
+chmod +x "$TMP/gst-wrapper.bta-orig"
 
 cc -O2 \
-  -DORIGINAL="\"$TMP/original-gst\"" \
   -DREADY="\"$TMP/engine.ready\"" \
   -DPIDFILE="\"$TMP/engine.pid\"" \
   -DSTATUS="\"$TMP/engine.status\"" \
@@ -39,26 +38,12 @@ ARGS_FILE="$TMP/routed.args" "$TMP/gst-wrapper" -e fdsrc '!' mixersink stream-ty
 grep -q '^audioconvert$' "$TMP/routed.args"
 grep -q '^audioresample$' "$TMP/routed.args"
 grep -q '^audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved$' "$TMP/routed.args"
-grep -q '^location=/tmp/audio.fifoif grep -q '^mixersink$' "$TMP/routed.args"; then
-    echo "FAIL: mixersink was not replaced" >&2
-    exit 1
-fi
-
-echo "PASS: wrapper falls back to stock GStreamer without a healthy engine"
-echo "PASS: wrapper rewrites only terminal mixersink pipelines to the PCM FIFO"
- "$TMP/routed.args"
-grep -q '^sync=trueif grep -q '^mixersink$' "$TMP/routed.args"; then
-    echo "FAIL: mixersink was not replaced" >&2
-    exit 1
-fi
-
-echo "PASS: wrapper falls back to stock GStreamer without a healthy engine"
-echo "PASS: wrapper rewrites only terminal mixersink pipelines to the PCM FIFO"
- "$TMP/routed.args"
+grep -q '^location=/tmp/audio.fifo$' "$TMP/routed.args"
+grep -q '^sync=true$' "$TMP/routed.args"
 if grep -q '^mixersink$' "$TMP/routed.args"; then
     echo "FAIL: mixersink was not replaced" >&2
     exit 1
 fi
 
-echo "PASS: wrapper falls back to stock GStreamer without a healthy engine"
-echo "PASS: wrapper rewrites only terminal mixersink pipelines to the PCM FIFO"
+echo "PASS: wrapper derives adjacent original launcher and falls back when engine is unhealthy"
+echo "PASS: wrapper rewrites only terminal mixersink pipelines to paced PCM FIFO output"
