@@ -9,7 +9,8 @@ RUN echo "deb-src http://deb.debian.org/debian bookworm main" > /etc/apt/sources
     && rm -rf /var/lib/apt/lists/*
 
 RUN python -m pip install --no-cache-dir \
-    nuitka ordered-set zstandard bumble==0.0.226
+    nuitka ordered-set zstandard pyee appdirs cffi cryptography && \
+    python -m pip install --no-cache-dir --no-deps bumble==0.0.226
 
 WORKDIR /src
 COPY engine/ /src/engine/
@@ -21,6 +22,7 @@ RUN python -m nuitka \
     --output-filename=main.bin \
     --include-package=bumble \
     --include-module=audio \
+    --nofollow-import-to=bumble.apps,bumble.pandora,bumble.tools,bumble.transport.usb,bumble.transport.grpc_protobuf,grpc,usb,usb1,serial,serial_asyncio,aiohttp,websockets,prompt_toolkit,prettytable \
     --python-flag=no_docstrings \
     /src/engine/main.py
 
