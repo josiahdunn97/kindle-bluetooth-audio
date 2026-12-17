@@ -1,12 +1,12 @@
 # Kindle Bluetooth Audio for KOReader
 
-Standalone Bluetooth A2DP audio output for Kindle devices running KOReader.
+Experimental standalone Bluetooth A2DP output for Kindle devices running KOReader.
 
-## Current release status: encoder prototype only
+## Current status: safe-mode recovery build
 
-Version 0.2 is an installable KOReader plugin prototype. It adds a **Bluetooth Audio (prototype)** item to KOReader's Tools menu and runs a small SBC encoder self-test when opened.
+Version 0.3 removes the native SBC/FFI load from KOReader's process. This change is in response to a reported KOReader crash with the 0.2 prototype. The safe-mode build provides only a Tools-menu status message; it does not stream audio.
 
-It does **not** yet provide Bluetooth discovery, pairing, connection management, A2DP/AVDTP negotiation, RTP streaming, or audible playback. It is not a working AirPods plugin yet.
+**Do not use the 0.2 prototype.** It is withdrawn pending investigation of the native-library integration crash.
 
 ## Target
 
@@ -17,33 +17,34 @@ It does **not** yet provide Bluetooth discovery, pairing, connection management,
 
 ## Safety
 
-This prototype does not stop or restart Amazon Bluetooth services, open `/dev/stpbt`, replace GStreamer, alter pairing data, or patch ZenOS/KOReader core. Remove the plugin directory to uninstall it.
+The 0.3 plugin does not load FFI or native libraries, open `/dev/stpbt`, stop/restart Amazon Bluetooth services, replace GStreamer, alter pairing data, or patch ZenOS/KOReader core. Remove `bluetoothaudio.koplugin` to uninstall it.
 
-## Install
+## Install the safe-mode build
 
-1. Extract `bluetoothaudio.koplugin` from the ZIP.
-2. Copy that directory into `/mnt/us/koreader/plugins/`.
+1. Download the `bluetoothaudio-koplugin-safe-v0.3` artifact from the successful **KOReader plugin package** GitHub Actions run.
+2. Extract `bluetoothaudio.koplugin` into `/mnt/us/koreader/plugins/`.
 3. Restart KOReader.
-4. Open Tools → Bluetooth Audio (prototype). The screen reports whether the bundled SBC encoder can load and encode a test frame.
+4. Open Tools → Bluetooth Audio (safe mode).
 
-The plugin expects `libsbc.so.1` to be in its own directory. It is built for the Colorsoft's ARMv7 hard-float ABI.
+This is a crash-isolation build, not a functional A2DP player.
 
-## What is verified
+## Verified hardware facts
 
-The Colorsoft previously loaded the same `libsbc.so.1` build through KOReader LuaJIT and encoded an SBC frame (83 bytes). The packaged plugin wrapper is a new integration layer and still needs its own on-device test. A successful encoder test does not demonstrate Bluetooth transport or playback.
+- The Kindle's LuaJIT can load an ARMv7 hard-float `libsbc.so.1` and encode one SBC frame in a separate standalone smoke test.
+- That standalone result does not validate the FFI wrapper's ABI layout inside the plugin.
+- The Colorsoft was observed with `btmanagerd` holding `/dev/stpbt`; no controller takeover is implemented.
+- The device has GStreamer 1.20.6. No A2DP negotiation, RTP packetization, or AirPods playback has been demonstrated.
 
-## Next engineering milestones
+## Engineering milestones
 
-- Validate this plugin wrapper on the Colorsoft.
-- Implement and test MediaTek controller transport ownership and recovery.
-- Implement audio-only AVDTP/A2DP negotiation and RTP/SBC packet delivery.
-- Add pairing/connection UI and a permanent non-blocking PCM intake path.
-- Verify audible playback on AirPods 4 and Soundcore 2 before calling the plugin functional.
+1. Isolate and reproduce the 0.2 crash outside KOReader before reintroducing any native library.
+2. Build the audio engine as a separate supervised process, not an in-process FFI component.
+3. Implement MediaTek controller transport and safe ownership/recovery.
+4. Implement audio-only AVDTP/A2DP negotiation, negotiated SBC settings, RTP packetization, and a permanent non-blocking PCM intake.
+5. Add pairing/connection controls and verify audible playback on AirPods 4 and Soundcore 2.
 
-## SBC library licensing
+No release will be described as a working audio plugin until audible playback is confirmed on the target Kindle.
 
-The bundled `libsbc.so.1` is from Debian bullseye `libsbc1` 1.5-3, source package `sbc` 1.5-3. The library implementation is LGPL-2.0-or-later. See `COPYRIGHT.txt` in the plugin directory and the Debian copyright metadata/source package:
-- https://metadata.ftp-master.debian.org/changelogs/main/s/sbc/sbc_1.5-3_copyright
-- https://packages.debian.org/source/bullseye/sbc
+## GitHub Actions
 
-The binary is included for target-device testing, not as a claim that the complete LGPL source distribution obligations have been fulfilled for a production release. Do not redistribute a production build until the corresponding source and required notices are supplied.
+The **KOReader plugin package** workflow validates Lua syntax, checks that the plugin entry point does not load FFI or touch system services, builds a ZIP, and uploads it as an artifact. The ARMv7 probe workflow separately builds native test artifacts. A passing package workflow is not evidence of Bluetooth functionality.
