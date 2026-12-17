@@ -14,6 +14,9 @@ set -u
 SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 case "$SELF_DIR" in */scripts|*/bin) BASE_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd) ;; *) BASE_DIR=$SELF_DIR ;; esac
 ENGINE=${BTA_ENGINE:-$BASE_DIR/bin/bta-engine}
+GST_WRAPPER=${BTA_GST_WRAPPER:-$BASE_DIR/bin/gst-launch-1.0}
+GST_PATH=${BTA_GST_PATH:-$(command -v gst-launch-1.0 2>/dev/null || :)}
+GST_BACKUP=$RUN_DIR/gst-launch-1.0.orig
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
 PROC_ROOT=${BTA_PROC_ROOT:-/proc}
@@ -77,7 +80,9 @@ engine_is_ours() {
     pid=$1
     [ -n "$pid" ] || return 1
     [ -r "$PROC_ROOT/$pid/cmdline" ] || return 1
-    tr '\000' ' ' < "$PROC_ROOT/$pid/cmdline" 2>/dev/null | grep -Fq "$ENGINE"
+    cmdline=$(tr '\000' ' ' < "$PROC_ROOT/$pid/cmdline" 2>/dev/null || :)
+    printf '%s' "$cmdline" | grep -Fq "$ENGINE" && return 0
+    printf '%s' "$cmdline" | grep -Fq "$BASE_DIR/bin/engine.dist/main.bin"
 }
 
 stop_engine() {
@@ -192,12 +197,11 @@ acquire_lock() {
 
 do_start() {
     acquire_lock || return 1
-    preflight || return 1
-
     if [ -f "$STATE" ] && [ "$(read_state phase)" = active ]; then
         say "Takeover already marked active; refusing duplicate start"
         return 1
     fi
+    preflight || return 1
 
     bt_was=0
     acs_was=0
