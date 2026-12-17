@@ -1,0 +1,47 @@
+name: KOReader plugin package
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "koreader-plugin/**"
+      - ".github/workflows/plugin-package.yml"
+
+jobs:
+  validate-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua syntax checker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1 zip unzip
+      - name: Validate Lua sources
+        run: |
+          set -eu
+          find koreader-plugin/bluetoothaudio.koplugin -type f -name '*.lua' -print0 |
+            while IFS= read -r -d '' file; do
+              luac5.1 -p "$file"
+              echo "PASS syntax: $file"
+            done
+      - name: Enforce safe-mode packaging
+        run: |
+          set -eu
+          ! grep -nE 'require\(["'\''"]ffi["'\''"]\)|ffi\.load|/dev/stpbt|initctl stop|gst-launch'             koreader-plugin/bluetoothaudio.koplugin/main.lua
+          test -f koreader-plugin/bluetoothaudio.koplugin/_meta.lua
+          test -f koreader-plugin/bluetoothaudio.koplugin/main.lua
+      - name: Build installable KOReader ZIP
+        run: |
+          set -eu
+          mkdir -p dist
+          cd koreader-plugin
+          zip -r ../dist/bluetoothaudio-koplugin-safe-v0.3.zip bluetoothaudio.koplugin
+          cd ..
+          unzip -t dist/bluetoothaudio-koplugin-safe-v0.3.zip
+          sha256sum dist/bluetoothaudio-koplugin-safe-v0.3.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bluetoothaudio-koplugin-safe-v0.3
+          path: dist/bluetoothaudio-koplugin-safe-v0.3.zip
+          if-no-files-found: error
+          retention-days: 30
