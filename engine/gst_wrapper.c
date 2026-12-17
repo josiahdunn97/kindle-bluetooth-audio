@@ -7,9 +7,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef ORIGINAL_FILE
-#define ORIGINAL_FILE "/mnt/us/btaudio/run/gst-launch-original.path"
-#endif
 #ifndef READY
 #define READY "/mnt/us/btaudio/run/engine.ready"
 #endif
@@ -32,19 +29,11 @@ static char original_path[4096];
 
 static void load_original_path(void) {
 #ifndef ORIGINAL
-    FILE *f = fopen(ORIGINAL_FILE, "r");
-    size_t n;
-    if (!f) return;
-    if (!fgets(original_path, sizeof(original_path), f)) {
-        fclose(f);
-        original_path[0] = '\\0';
-        return;
-    }
-    fclose(f);
-    n = strlen(original_path);
-    while (n > 0 && (original_path[n - 1] == '\\n' || original_path[n - 1] == '\\r')) {
-        original_path[--n] = '\\0';
-    }
+    char executable_path[4096];
+    ssize_t n = readlink("/proc/self/exe", executable_path, sizeof(executable_path) - 1);
+    if (n <= 0 || (size_t)n >= sizeof(executable_path) - 16) return;
+    executable_path[n] = '\\0';
+    snprintf(original_path, sizeof(original_path), "%s.bta-orig", executable_path);
 #endif
 }
 
