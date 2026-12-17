@@ -1,7 +1,8 @@
 -- Host-side smoke test for the KOReader plugin entry point.
--- KOReader modules are stubbed so this checks plugin wiring, not device APIs.
+-- KOReader modules and supervisor I/O are stubbed to avoid device operations.
 
 local shown_message
+local executed_command
 
 package.preload["ui/widget/container/widgetcontainer"] = function()
     local WidgetContainer = {}
@@ -29,6 +30,14 @@ package.preload["ui/uimanager"] = function()
     }
 end
 
+io.popen = function(command)
+    executed_command = command
+    return {
+        read = function() return "mock supervisor output" end,
+        close = function() return true end,
+    }
+end
+
 _G._ = function(value) return value end
 
 local Plugin = dofile("koreader-plugin/bluetoothaudio.koplugin/main.lua")
@@ -37,16 +46,21 @@ assert(type(Plugin.addToMainMenu) == "function", "missing addToMainMenu")
 
 local menu = {}
 Plugin:addToMainMenu(menu)
-assert(type(menu.bluetooth_audio) == "table", "menu item was not registered")
-assert(menu.bluetooth_audio.text == "Bluetooth Audio (safe mode)", "unexpected menu label")
-assert(type(menu.bluetooth_audio.callback) == "function", "menu callback missing")
+local expected = {
+    bluetooth_audio_status = "status",
+    bluetooth_audio_enable = "start",
+    bluetooth_audio_restore = "stop",
+    bluetooth_audio_recover = "recover",
+}
+for key, action in pairs(expected) do
+    assert(type(menu[key]) == "table", "missing menu action: " .. key)
+    assert(type(menu[key].callback) == "function", "missing callback: " .. key)
+    menu[key].callback()
+    assert(type(shown_message) == "table", "callback did not display status")
+    assert(shown_message.text:find("mock supervisor output", 1, true),
+        "callback did not show supervisor output")
+    assert(executed_command:find(" " .. action .. " ", 1, true),
+        "callback invoked wrong supervisor action: " .. action)
+end
 
-menu.bluetooth_audio.callback()
-assert(type(shown_message) == "table", "menu callback did not show a message")
-assert(type(shown_message.text) == "string", "status message has no text")
-assert(shown_message.text:find("A2DP transport is not yet available", 1, true),
-    "status message must clearly state A2DP is unavailable")
-assert(shown_message.text:find("No audio is streamed", 1, true),
-    "status message must clearly state no audio is streamed")
-
-print("PASS: plugin loads, registers its Tools menu item, and displays safe-mode status")
+print("PASS: plugin exposes status, takeover, restore, and emergency recovery actions")
