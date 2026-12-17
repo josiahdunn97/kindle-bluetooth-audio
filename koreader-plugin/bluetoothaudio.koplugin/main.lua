@@ -44,6 +44,42 @@ local function valid_address(address)
     return address and address:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$")
 end
 
+local api_request_id = 0
+
+local function run_api_async(path, timeout, callback)
+    api_request_id = api_request_id + 1
+    local prefix = "/mnt/us/btaudio/run/koplugin-api-" .. tostring(api_request_id)
+    local output_path = prefix .. ".out"
+    local done_path = prefix .. ".done"
+    local command = "mkdir -p /mnt/us/btaudio/run; rm -f '" .. output_path ..
+        "' '" .. done_path .. "'; (wget -qO- -T " .. tostring(timeout) ..
+        " '" .. API .. path .. "' > '" .. output_path ..
+        "' 2>&1; echo $? > '" .. done_path .. "') >/dev/null 2>&1 &"
+    os.execute(command)
+
+    local attempts = 0
+    local function poll()
+        local done = io.open(done_path, "r")
+        if done then
+            done:close()
+            local output_file = io.open(output_path, "r")
+            local output = output_file and output_file:read("*a") or "No response."
+            if output_file then output_file:close() end
+            os.remove(output_path)
+            os.remove(done_path)
+            callback(output)
+            return
+        end
+        attempts = attempts + 1
+        if attempts > timeout + 5 then
+            callback("Bluetooth control request timed out.")
+            return
+        end
+        UIManager:scheduleIn(1, poll)
+    end
+    UIManager:scheduleIn(0.5, poll)
+end
+
 function BluetoothAudio:init()
     self.ui.menu:registerToMainMenu(self)
 end
@@ -84,8 +120,10 @@ function BluetoothAudio:_connect_dialog()
                             return
                         end
                         UIManager:close(dialog)
-                        self:_show(_("Bluetooth connection"),
-                            run_api("/connect?addr=" .. address, 90))
+                        self:_show(_("Bluetooth connection"), _("Connecting and negotiating A2DP…"))
+                        run_api_async("/connect?addr=" .. address, 90, function(output)
+                            self:_show(_("Bluetooth connection"), output)
+                        end)
                     end,
                 },
             },
@@ -117,7 +155,10 @@ function BluetoothAudio:addToMainMenu(menu_items)
         text = _("Bluetooth Audio: Scan Devices"),
         sorting_hint = "tools",
         callback = function()
-            self:_show(_("Classic Bluetooth Devices"), run_api("/scan", 25))
+            self:_show(_("Bluetooth Scan"), _("Scanning for nearby Classic Bluetooth devices…"))
+            run_api_async("/scan", 25, function(output)
+                self:_show(_("Classic Bluetooth Devices"), output)
+            end)
         end,
     }
     menu_items.bluetooth_audio_connect = {
@@ -131,7 +172,10 @@ function BluetoothAudio:addToMainMenu(menu_items)
         text = _("Bluetooth Audio: Disconnect"),
         sorting_hint = "tools",
         callback = function()
-            self:_show(_("Bluetooth Disconnect"), run_api("/disconnect", 10))
+            self:_show(_("Bluetooth Disconnect"), _("Disconnecting…"))
+            run_api_async("/disconnect", 10, function(output)
+                self:_show(_("Bluetooth Disconnect"), output)
+            end)
         end,
     }
     menu_items.bluetooth_audio_restore = {
