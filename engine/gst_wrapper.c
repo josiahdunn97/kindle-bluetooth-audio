@@ -7,8 +7,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef ORIGINAL
-#define ORIGINAL "/mnt/us/btaudio/run/gst-launch-1.0.orig"
+#ifndef ORIGINAL_FILE
+#define ORIGINAL_FILE "/mnt/us/btaudio/run/gst-launch-original.path"
 #endif
 #ifndef READY
 #define READY "/mnt/us/btaudio/run/engine.ready"
@@ -23,6 +23,24 @@
 #define PCM_FIFO "/tmp/kindle_audio.fifo"
 #endif
 #define MAX_ARGS 4096
+
+static char original_path[4096];
+
+static void load_original_path(void) {
+    FILE *f = fopen(ORIGINAL_FILE, "r");
+    size_t n;
+    if (!f) return;
+    if (!fgets(original_path, sizeof(original_path), f)) {
+        fclose(f);
+        original_path[0] = '\\0';
+        return;
+    }
+    fclose(f);
+    n = strlen(original_path);
+    while (n > 0 && (original_path[n - 1] == '\\n' || original_path[n - 1] == '\\r')) {
+        original_path[--n] = '\\0';
+    }
+}
 
 static int engine_is_healthy(void) {
     char pid_text[32];
@@ -70,6 +88,7 @@ int main(int argc, char **argv) {
     int i, out = 0, found = 0;
     char **next_argv;
 
+    load_original_path();
     if (!engine_is_healthy()) exec_original(argc, argv);
 
     for (i = 1; i < argc; ++i) {
@@ -89,7 +108,8 @@ int main(int argc, char **argv) {
 
     next_argv = calloc((size_t)argc + 16, sizeof(char *));
     if (!next_argv) exec_original(argc, argv);
-    next_argv[out++] = (char *)ORIGINAL;
+    if (!original_path[0]) exec_original(argc, argv);
+    next_argv[out++] = original_path;
 
     for (i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "mixersink") != 0) {
@@ -111,7 +131,7 @@ int main(int argc, char **argv) {
         while (i + 1 < argc && strcmp(argv[i + 1], "!") != 0) ++i;
     }
     next_argv[out] = NULL;
-    execv(ORIGINAL, next_argv);
+    execv(original_path, next_argv);
     fprintf(stderr, "Bluetooth audio wrapper: gst-launch exec failed: %s\n",
             strerror(errno));
     _exit(127);
