@@ -15,7 +15,8 @@ SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 case "$SELF_DIR" in */scripts|*/bin) BASE_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd) ;; *) BASE_DIR=$SELF_DIR ;; esac
 ENGINE=${BTA_ENGINE:-$BASE_DIR/bin/bta-engine}
 GST_WRAPPER=${BTA_GST_WRAPPER:-$BASE_DIR/bin/gst-launch-1.0}
-GST_PATH=${BTA_GST_PATH:-$(command -v gst-launch-1.0 2>/dev/null || :)}
+GST_CMD=$(command -v gst-launch-1.0 2>/dev/null || :)
+GST_PATH=${BTA_GST_PATH:-$(readlink -f "$GST_CMD" 2>/dev/null || echo "$GST_CMD")}
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
 GST_BACKUP=$RUN_DIR/gst-launch-1.0.orig
@@ -209,10 +210,13 @@ do_start() {
     job_running acsbtfd && acs_was=1
 
     rm -f "$READY" "$STATUS"
-    cp -p "$GST_PATH" "$GST_BACKUP" || { fail "could not back up $GST_PATH"; return 1; }
     write_state starting "$bt_was" "$acs_was" "" "$GST_PATH" "$GST_BACKUP" || {
-        rm -f "$GST_BACKUP"
         fail "could not persist rollback state"
+        return 1
+    }
+    cp -p "$GST_PATH" "$GST_BACKUP" || {
+        rm -f "$STATE"
+        fail "could not back up $GST_PATH"
         return 1
     }
 
