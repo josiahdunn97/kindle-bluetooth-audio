@@ -357,11 +357,11 @@ class AudioEngine:
                 negotiated = negotiate_sbc(sink.capabilities)
                 self.encoder = SbcEncoder(negotiated)
                 normalizer = PcmNormalizer(self.pcm, negotiated.sample_rate, negotiated.channels)
-                packetizer = SbcRtpPacketizer(
-                    self.encoder, self.avdtp.l2cap_channel.peer_mtu
-                )
+                # The media-channel MTU is not known until the stream is
+                # opened. Build the packetizer lazily inside the pump generator,
+                # after Bumble has created the RTP L2CAP channel.
                 local_caps = make_local_sbc_capabilities()
-                pump = MediaPacketPump(self._packets(packetizer, normalizer))
+                pump = MediaPacketPump(self._packets(normalizer))
                 source = self.avdtp.add_source(local_caps, pump)
                 selected_codec = MediaCodecCapabilities(
                     media_type=AVDTP_AUDIO_MEDIA_TYPE,
@@ -391,7 +391,19 @@ class AudioEngine:
                 self.set_status(state="error", error=str(error), connected=False, streaming=False)
                 raise
 
-    async def _packets(self, packetizer: SbcRtpPacketizer, normalizer: PcmNormalizer):
+    async def _packets(self, normalizer: PcmNormalizer):
+        # MediaPacketPump starts this generator from LocalSource.start(), which
+        # Bumble calls only after Stream.open() has created the RTP channel.
+        stream = self.stream
+        if stream is None or stream.rtp_channel is None:
+            raise RuntimeError("A2DP media channel is not open")
+        packetizer = SbcRtpPacketizer(
+            self.encoder, stream.rtp_channel.peer_mtu
+        )
+        LOG.info(
+            "A2DP media channel ready: peer MTU=%d, SBC frames/packet=%d",
+            packetizer.peer_mtu, packetizer.frames_per_packet,
+        )
         while True:
             frames = []
             for _ in range(packetizer.frames_per_packet):
