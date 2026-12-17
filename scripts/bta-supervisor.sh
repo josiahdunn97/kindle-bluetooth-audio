@@ -145,7 +145,9 @@ restore_gst() {
     [ -n "$gst_path" ] || return 0
     if [ -f "$gst_backup" ]; then
         say "Restoring original GStreamer launcher"
-        cp -p "$gst_backup" "$gst_path" || {
+        restore_tmp=$gst_path.bta-restore
+        cp -p "$gst_backup" "$restore_tmp" && mv "$restore_tmp" "$gst_path" || {
+            rm -f "$restore_tmp"
             say "ERROR: failed to restore $gst_path from $gst_backup"
             return 1
         }
@@ -158,8 +160,15 @@ restore_gst() {
 install_gst_wrapper() {
     gst_path=$1
     [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
-    cp "$GST_WRAPPER" "$gst_path" || { fail "could not install GStreamer FIFO wrapper"; return 1; }
-    chmod 755 "$gst_path" || { fail "could not make GStreamer wrapper executable"; return 1; }
+    wrapper_tmp=$gst_path.bta-new
+    rm -f "$wrapper_tmp"
+    cp "$GST_WRAPPER" "$wrapper_tmp" &&
+        chmod 755 "$wrapper_tmp" &&
+        mv "$wrapper_tmp" "$gst_path" || {
+            rm -f "$wrapper_tmp"
+            fail "could not atomically install GStreamer FIFO wrapper"
+            return 1
+        }
     say "GStreamer mixersink now routes to the permanent PCM FIFO"
 }
 
