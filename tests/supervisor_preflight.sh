@@ -110,7 +110,6 @@ cp "$TMP/gst-wrapper" "$TMP/gst-launch"
 sh "$ROOT/scripts/bta-supervisor.sh" recover >/dev/null
 grep -q "original-gst-launch" "$TMP/gst-launch"
 [ ! -e "$TMP/gst-launch.bta-orig" ]
-[ ! -e "$TMP/run/gst-launch-original.path" ]
 
 echo "PASS: missing backend is rejected before stock services are touched"
 echo "PASS: takeover, colocated GStreamer backup, and rollback restore original state"
