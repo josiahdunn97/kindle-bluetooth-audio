@@ -12,7 +12,7 @@
 set -u
 
 SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-BASE_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd)
+case "$SELF_DIR" in */scripts|*/bin) BASE_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd) ;; *) BASE_DIR=$SELF_DIR ;; esac
 ENGINE=${BTA_ENGINE:-$BASE_DIR/bin/bta-engine}
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
