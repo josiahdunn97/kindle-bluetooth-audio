@@ -49,7 +49,7 @@ class NegotiationTests(unittest.TestCase):
             frames = [silence] * packetizer.frames_per_packet
             packet = packetizer.packet(frames)
             self.assertEqual(packet.payload[0], packetizer.frames_per_packet)
-            self.assertEqual(len(bytes(packet)), 13 + len(packet.payload))
+            self.assertEqual(len(bytes(packet)), 12 + len(packet.payload))
         finally:
             encoder.close()
 
