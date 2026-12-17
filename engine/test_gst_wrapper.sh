@@ -41,7 +41,7 @@ grep -Fxq "$TMP/gst-wrapper.bta-orig" "$TMP/routed.argv0"
 grep -q '^audioconvert$' "$TMP/routed.args"
 grep -q '^audioresample$' "$TMP/routed.args"
 grep -q '^audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved$' "$TMP/routed.args"
-grep -q '^location=/tmp/audio.fifo$' "$TMP/routed.args"
+grep -Fxq "location=$TMP/audio.fifo" "$TMP/routed.args"
 grep -q '^sync=true$' "$TMP/routed.args"
 if grep -q '^mixersink$' "$TMP/routed.args"; then
     echo "FAIL: mixersink was not replaced" >&2
