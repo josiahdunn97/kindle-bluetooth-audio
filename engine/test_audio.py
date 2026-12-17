@@ -32,6 +32,9 @@ class NegotiationTests(unittest.TestCase):
         self.assertEqual(config.subbands, 8)
         self.assertEqual(config.minimum_bitpool, 12)
         self.assertEqual(config.maximum_bitpool, 45)
+        selected = config.as_bumble_codec()
+        self.assertEqual(int(selected.sampling_frequency), int(SbcMediaCodecInformation.SamplingFrequency.SF_44100))
+        self.assertEqual(int(selected.channel_mode), int(SbcMediaCodecInformation.ChannelMode.JOINT_STEREO))
 
     def test_local_capabilities_are_valid_sbc(self):
         caps = make_local_sbc_capabilities()
