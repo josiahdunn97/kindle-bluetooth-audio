@@ -11,8 +11,8 @@ on:
       - ".github/workflows/plugin-package.yml"
 
 concurrency:
-  group: bluetooth-audio-ubuntu2404-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-armv7-engine:
@@ -86,7 +86,8 @@ jobs:
         run: |
           set -eu
           python3 -m venv .venv
-          .venv/bin/pip install --disable-pip-version-check pyee appdirs cffi cryptography\n          .venv/bin/pip install --disable-pip-version-check --no-deps bumble==0.0.226
+          .venv/bin/pip install --disable-pip-version-check pyee appdirs cffi cryptography
+          .venv/bin/pip install --disable-pip-version-check --no-deps bumble==0.0.226
           .venv/bin/python -m py_compile engine/*.py
           .venv/bin/python -m unittest discover -s engine -p "test_*.py" -v
           .venv/bin/python engine/main.py --help >/dev/null
