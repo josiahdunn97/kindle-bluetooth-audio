@@ -12,11 +12,11 @@ on:
 
 concurrency:
   group: bluetooth-audio-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-armv7-engine:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -48,7 +48,7 @@ jobs:
 
   validate-and-package:
     needs: build-armv7-engine
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Lua and native test dependencies
