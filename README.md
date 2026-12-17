@@ -2,11 +2,21 @@
 
 Experimental standalone Bluetooth audio stack for Kindle Colorsoft.
 
-## Current development status: v0.4 manager + recovery layer
+## Development status: v0.5 engine integration
 
-The KOReader plugin now exposes **Status**, **Take Over**, **Restore Kindle**, and **Emergency Recovery** actions. A separate shell supervisor owns controller takeover transactions. It records whether Amazon's `btmanagerd` and `acsbtfd` jobs were running, stops the dependent service first, verifies exclusive ownership of `/dev/stpbt`, and restores only the services that were previously running.
+The repository now contains the independent Bluetooth engine and the complete takeover/control path in source:
 
-**The A2DP engine is not yet included.** The Take Over action deliberately refuses to stop Kindle Bluetooth services until an ARM engine is installed and passes its own preflight. The current ZIP is a manager/recovery development build, not an audio-capable release.
+- KOReader menu controls for status, Classic scan, connect, disconnect, takeover, restore, and emergency recovery.
+- Bumble-based Classic Bluetooth controller process, isolated from KOReader's LuaJIT.
+- Persistent pairing-key store and Classic authentication.
+- AVDTP remote sink discovery and SBC capability intersection.
+- libsbc encoder configured from the selected SBC parameters.
+- RTP/SBC packetization bounded by the peer MTU.
+- Permanent PCM FIFO reader that discards while disconnected and never leaves GStreamer blocked on a missing consumer.
+- GStreamer 1.0 wrapper that replaces only terminal `mixersink` pipelines with S16LE 44.1 kHz stereo FIFO output. It falls back to the original launcher unless the engine PID, ready marker, and heartbeat are healthy.
+- Transactional supervisor that backs up/restores the original GStreamer launcher and original Upstart Bluetooth service state.
+
+**This is not yet a verified working release.** The ARMv7 standalone build is being exercised in GitHub Actions. No successful AVDTP session or audible playback has yet been demonstrated on the Colorsoft. The MediaTek HCI bring-up path is still a device-validation risk: the engine currently opens `file:/dev/stpbt` and relies on Bumble's HCI reset/power-on sequence; it does not yet issue a separately validated MediaTek WMT initialization sequence. If controller initialization fails, the supervisor is designed to roll back.
 
 ## Target
 
@@ -15,40 +25,45 @@ The KOReader plugin now exposes **Status**, **Take Over**, **Restore Kindle**, a
 - Linux 5.15.41-lab126, ARMv7 hard-float, glibc 2.35
 - Intended sinks: AirPods 4 (standard model) and Soundcore 2
 
-## Safety model
+## How takeover works
+
+1. The plugin asks the supervisor to preflight the ARM engine, GStreamer wrapper, controller node, and libsbc.
+2. The supervisor records whether `acsbtfd` and `btmanagerd` were running.
+3. It stops `acsbtfd` before `btmanagerd`, then verifies that no process still owns `/dev/stpbt`.
+4. The isolated engine opens the controller, resets/powers it through Bumble, starts the local control API, opens the PCM FIFO, and publishes a ready marker only after initialization.
+5. The supervisor backs up the original `gst-launch-1.0` executable and installs a small wrapper. The wrapper redirects terminal `mixersink` pipelines to the PCM FIFO only while the engine is healthy.
+6. On stop or recovery, the engine is stopped, the original GStreamer launcher is restored, and only the Bluetooth services that were running before takeover are restarted.
+
+The engine exposes a localhost-only control API on port 8321 for status, Classic inquiry, connection/pairing, and disconnect. The KOReader plugin calls it through BusyBox `wget`.
+
+## Safety boundaries
 
 - No FFI or native library is loaded inside KOReader.
-- Bluetooth controller access belongs to a separate engine process.
-- The supervisor refuses takeover if the engine is absent or fails `--preflight`.
-- It never kills an arbitrary process holding `/dev/stpbt`.
-- It records original Upstart service state and restores only jobs it stopped.
-- Emergency recovery is independent of KOReader and the engine binary.
-- No VoiceView, HID/UHID, or AVRCP dependency is part of the audio design.
+- The controller is owned by a separate process.
+- No unknown process is killed to obtain controller ownership.
+- No write to `/dev/stpbt` occurs before the stock service ownership check.
+- The supervisor does not stop stock Bluetooth services unless engine preflight succeeds.
+- GStreamer is backed up before replacement and restored by normal stop and emergency recovery.
+- The GStreamer wrapper falls back to the original binary if the engine is missing, dead, or has a stale heartbeat.
 - No ZenOS or KOReader core files are patched.
+- No HID/UHID or AVRCP dependency; headset media-button controls are out of scope.
+- Native VoiceView is out of scope.
 
-## Install the manager development build
+## Build and verification
 
-1. Download the `bluetoothaudio-koplugin-manager-v0.4` artifact from the successful **KOReader plugin package and smoke tests** GitHub Actions run.
-2. Extract `bluetoothaudio.koplugin` into `/mnt/us/koreader/plugins/`.
-3. Restart KOReader.
-4. Open Tools → Bluetooth Audio actions.
+GitHub Actions builds an ARMv7 hard-float standalone Python 3.11/Bumble engine, compiles the static GStreamer wrapper, tests Lua plugin callbacks, tests SBC negotiation and libsbc encoding, tests FIFO drain behavior, tests GStreamer wrapper fallback/routing, tests supervisor rollback, and packages the KOReader plugin.
 
-Until the separate A2DP engine is packaged, **Take Over** will report that the backend is missing and leave Kindle Bluetooth services untouched.
+The uploaded KOReader AppImage is ARMv7, but the current container cannot execute it natively or extract its SquashFS image. KOReader source/API checks therefore run against the exact `v2026.07.1` source tag. That is not equivalent to running the AppImage.
 
-## Verified hardware facts
+Do not treat a green CI build as proof of hardware functionality. Required device validation remains:
+- MediaTek HCI reset and stable controller ownership after stopping Amazon services.
+- Classic inquiry and AirPods pairing/bonding.
+- AVDTP SBC configuration accepted by the AirPods.
+- Sustained RTP audio without FIFO underrun, overrun, or pipeline deadlock.
+- Correct stop/recovery after engine crash and Kindle reboot.
+- Audible playback on AirPods 4 and Soundcore 2.
 
-- The Kindle's LuaJIT can load an ARMv7 hard-float `libsbc.so.1` and encode one SBC frame in a separate standalone smoke test.
-- GStreamer 1.20.6 is available, including `mixersink`, `filesink`, `audioconvert`, and `audioresample`.
-- `btmanagerd` was observed holding `/dev/stpbt`; `acsbtfd` was running as a dependent service.
-- No A2DP negotiation, RTP streaming, or audible playback has yet been demonstrated on the Colorsoft.
+## Third-party licensing
 
-## Remaining engine milestones
+The engine uses Bumble (Apache-2.0) and dynamically loads BlueZ libsbc (LGPL-2.0-or-later). License texts are in `engine/licenses/`; the ARM build bundles the libsbc corresponding source package and third-party notices. The engine does not copy GPL-3.0 Kindle HID Passthrough code.
 
-1. Package an isolated ARMv7 Bumble runtime and a minimal audio-only engine.
-2. Validate MediaTek HCI transport ownership and controller initialization on Colorsoft.
-3. Implement Classic pairing, reconnect, AVDTP endpoint discovery, and negotiated SBC configuration.
-4. Implement SBC encoding, RTP packetization/timing, and a permanent PCM FIFO consumer that discards while disconnected.
-5. Add GStreamer 1.20.6 interception and LIPC compatibility with atomic restore.
-6. Verify audible playback on AirPods 4 and Soundcore 2.
-
-No release will be described as a working audio plugin until audible playback is confirmed on the target Kindle.
