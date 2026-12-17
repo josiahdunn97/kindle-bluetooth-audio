@@ -19,12 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:bookworm
     steps:
-      - name: Install ARM hard-float cross compiler
+      - name: Install ARM hard-float cross compiler and host wheel tooling
         run: |
           dpkg --add-architecture armhf
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git \
+            ca-certificates curl git python3 python3-pip \
             gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
             qemu-user-static libffi8:armhf
       - uses: actions/checkout@v4
