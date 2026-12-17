@@ -2,8 +2,9 @@
 # Built under QEMU; the resulting runtime is isolated from KOReader.
 FROM arm32v7/python:3.11-slim-bookworm
 
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    build-essential patchelf file binutils python3-dev libffi-dev libssl-dev zlib1g-dev \
+RUN echo "deb-src http://deb.debian.org/debian bookworm main" > /etc/apt/sources.list.d/deb-src.list && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential patchelf file binutils dpkg-dev python3-dev libffi-dev libssl-dev zlib1g-dev \
     rustc cargo libsbc-dev \
     && rm -rf /var/lib/apt/lists/*
 
@@ -40,6 +41,18 @@ RUN set -eu; \
     echo "$arm_flag"; \
     gcc -O2 -static -s -o /out/gst-launch-1.0 /src/engine/gst_wrapper.c; \
     file /out/gst-launch-1.0
+
+RUN set -eu; \
+    mkdir -p /out/main.dist/third_party_licenses /out/main.dist/third_party_sources; \
+    cp /src/engine/licenses/*.txt /out/main.dist/third_party_licenses/; \
+    cp /src/engine/THIRD_PARTY_NOTICES.md /out/main.dist/third_party_licenses/; \
+    cp /usr/share/doc/libsbc1/copyright /out/main.dist/third_party_licenses/libsbc-copyright.txt; \
+    cp /usr/local/lib/python3.11/LICENSE.txt /out/main.dist/third_party_licenses/Python-PSF.txt; \
+    cd /src; apt-get source sbc; \
+    cp -a /src/sbc-* /out/main.dist/third_party_sources/libsbc-source; \
+    find /usr/local/lib/python3.11/site-packages -maxdepth 2 -path '*bumble*.dist-info*' -type f \
+      \( -iname 'license*' -o -iname 'notice*' \) \
+      -exec cp {} /out/main.dist/third_party_licenses/ \;
 
 FROM scratch
 COPY --from=0 /out/main.dist /main.dist
