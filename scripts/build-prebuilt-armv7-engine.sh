@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build a self-contained ARMv7 engine using precompiled CPython and wheels.
-# Requires: curl, tar, sha256sum, python3, pip, arm-linux-gnueabihf-gcc, readelf.
+# Requires: curl, tar, sha256sum, python3, pip, arm-linux-gnueabihf-gcc/readelf.
 set -eu
 
 PYTHON_RELEASE=20261215
@@ -16,6 +16,12 @@ TMP=${TMPDIR:-/tmp}/kindle-bta-build
 ARCHIVE=$TMP/$PYTHON_ARCHIVE
 RUNTIME=$OUT/python
 SITE=$RUNTIME/lib/python3.11/site-packages
+READELF=${READELF:-arm-linux-gnueabihf-readelf}
+
+command -v "$READELF" >/dev/null 2>&1 || {
+  echo "ERROR: ARM cross-readelf not found: $READELF" >&2
+  exit 1
+}
 
 rm -rf "$TMP" "$OUT"
 mkdir -p "$TMP" "$OUT" "$SITE" "$OUT/engine"
@@ -28,14 +34,14 @@ tar -xzf "$ARCHIVE" -C "$TMP" python
 test -x "$TMP/python/bin/python3.11"
 cp -a "$TMP/python/." "$RUNTIME/"
 
-# Install the ARM hard-float libffi runtime from Ubuntu's armhf multiarch package.
+# Install the ARM hard-float libffi runtime from Debian's armhf multiarch package.
 LIBFFI=/usr/lib/arm-linux-gnueabihf/libffi.so.8
 if [ ! -e "$LIBFFI" ]; then
   echo "ERROR: expected ARMhf libffi at $LIBFFI" >&2
   find /usr/lib /usr/arm-linux-gnueabihf -name 'libffi.so*' -print 2>/dev/null || true
   exit 1
 fi
-if ! readelf -h "$LIBFFI" | grep -q 'Machine:.*ARM'; then
+if ! "$READELF" -h "$LIBFFI" | grep -q 'Machine:.*ARM'; then
   echo "ERROR: $LIBFFI is not an ARM library" >&2
   exit 1
 fi
@@ -97,7 +103,7 @@ LD_LIBRARY_PATH="$RUNTIME/lib:/usr/arm-linux-gnueabihf/lib" \
   "$OUT/engine/main.py" --help >/dev/null
 
 file "$OUT/python/bin/python3.11" "$OUT/gst-launch-1.0"
-readelf -h "$OUT/python/bin/python3.11" | grep -E 'Class:|Machine:'
-readelf -h "$OUT/gst-launch-1.0" | grep -E 'Class:|Machine:'
-readelf -l "$OUT/python/bin/python3.11" | grep -E 'interpreter|Requesting program interpreter' || true
+"$READELF" -h "$OUT/python/bin/python3.11" | grep -E 'Class:|Machine:'
+"$READELF" -h "$OUT/gst-launch-1.0" | grep -E 'Class:|Machine:'
+"$READELF" -l "$OUT/python/bin/python3.11" | grep -E 'interpreter|Requesting program interpreter' || true
 echo "PASS: assembled precompiled ARMv7 runtime bundle at $OUT"
