@@ -246,7 +246,7 @@ class AudioEngine:
             namespace=None, filename=os.path.join(self.data_dir, "pairing_keys.json")
         )
         self.device.pairing_config_factory = lambda connection=None: PairingConfig(
-            sc=False,
+            sc=True,
             mitm=False,
             bonding=True,
             delegate=AutoAcceptClassicPairing(),
