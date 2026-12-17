@@ -16,9 +16,9 @@ case "$SELF_DIR" in */scripts|*/bin) BASE_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && 
 ENGINE=${BTA_ENGINE:-$BASE_DIR/bin/bta-engine}
 GST_WRAPPER=${BTA_GST_WRAPPER:-$BASE_DIR/bin/gst-launch-1.0}
 GST_PATH=${BTA_GST_PATH:-$(command -v gst-launch-1.0 2>/dev/null || :)}
-GST_BACKUP=$RUN_DIR/gst-launch-1.0.orig
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
+GST_BACKUP=$RUN_DIR/gst-launch-1.0.orig
 PROC_ROOT=${BTA_PROC_ROOT:-/proc}
 INITCTL=${BTA_INITCTL:-/sbin/initctl}
 LOCK_DIR=$RUN_DIR/supervisor.lock
