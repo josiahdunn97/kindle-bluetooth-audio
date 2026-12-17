@@ -17,7 +17,7 @@ jobs:
       - name: Install Lua syntax checker
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.1 zip unzip
+          sudo apt-get install -y lua5.1 zip unzip libsbc-dev
       - name: Check against KOReader 2026.07.1 source tree
         uses: actions/checkout@v4
         with:
