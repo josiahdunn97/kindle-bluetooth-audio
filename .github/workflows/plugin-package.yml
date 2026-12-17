@@ -16,22 +16,18 @@ concurrency:
 
 jobs:
   build-armv7-engine:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
+    container: debian:bookworm
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - name: Install ARM hard-float cross compiler
         run: |
-          sudo dpkg --add-architecture armhf
-          # Ubuntu's amd64/security mirrors do not publish armhf indexes.
-          # Keep the runner's existing repositories amd64-only and use ports
-          # for the ARMhf runtime package.
-          sudo sed -i '/^Types: deb$/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
-          echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports noble main" | sudo tee /etc/apt/sources.list.d/armhf-ports.list
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf qemu-user-static libffi8:armhf
+          dpkg --add-architecture armhf
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git \
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
+            qemu-user-static libffi8:armhf
+      - uses: actions/checkout@v4
       - name: Assemble precompiled ARMv7 Python engine
         run: |
           set -eu
