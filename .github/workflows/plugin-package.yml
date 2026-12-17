@@ -26,6 +26,7 @@ jobs:
           docker buildx build --platform linux/arm/v7 --file engine/Dockerfile.armv7 --output type=local,dest=build/engine .
           mkdir -p build/engine/bin
           mv build/engine/main.dist build/engine/bin/engine.dist
+          mv build/engine/gst-launch-1.0 build/engine/bin/gst-launch-1.0
           cat > build/engine/bin/bta-engine <<'SH'
           #!/bin/sh
           HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -104,6 +105,7 @@ jobs:
           mkdir -p koreader-plugin/bluetoothaudio.koplugin/bin
           cp scripts/bta-supervisor.sh koreader-plugin/bluetoothaudio.koplugin/bin/bta-supervisor.sh
           cp engine-bundle/bta-engine koreader-plugin/bluetoothaudio.koplugin/bin/bta-engine
+          cp engine-bundle/gst-launch-1.0 koreader-plugin/bluetoothaudio.koplugin/bin/gst-launch-1.0
           cp -a engine-bundle/engine.dist koreader-plugin/bluetoothaudio.koplugin/bin/engine.dist
           cd koreader-plugin
           zip -r ../dist/bluetoothaudio-koplugin-experimental-v0.5.zip bluetoothaudio.koplugin
