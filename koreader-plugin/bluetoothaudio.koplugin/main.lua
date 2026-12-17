@@ -36,7 +36,7 @@ local function run_supervisor(action)
 end
 
 local function run_api(path, timeout)
-    return read_command("wget -qO- --timeout=" .. tostring(timeout or 15) ..
+    return read_command("wget -qO- -T " .. tostring(timeout or 15) ..
         " '" .. API .. path .. "' 2>&1")
 end
 
