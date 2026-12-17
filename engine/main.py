@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Standalone Kindle Classic Bluetooth A2DP source.
+
+The process owns the MediaTek HCI transport. KOReader communicates with it
+through a localhost HTTP control API; KOReader never loads Bumble or libsbc.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import ctypes
+import ctypes.util
+import json
+import logging
+import os
+import signal
+import stat
+import threading
+import time
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from bumble.a2dp import (
+    A2DP_SBC_CODEC_TYPE,
+    make_audio_source_service_sdp_records,
+)
+from bumble.avdtp import (
+    AVDTP_AUDIO_MEDIA_TYPE,
+    AVDTP_MEDIA_TRANSPORT_SERVICE_CATEGORY,
+    MediaCodecCapabilities,
+    MediaPacketPump,
+    Protocol as AvdtpProtocol,
+    ServiceCapabilities,
+    find_avdtp_service_with_connection,
+)
+from bumble.core import BT_BR_EDR_TRANSPORT
+from bumble.device import Device
+from bumble.hci import Address
+from bumble.keys import JsonKeyStore
+from bumble.pairing import PairingConfig, PairingDelegate
+from bumble.rtp import MediaPacket
+from bumble.transport.common import StreamPacketSink, StreamPacketSource, Transport
+
+from audio import SbcEncoder, SbcRtpPacketizer, make_local_sbc_capabilities, negotiate_sbc
+
+LOG = logging.getLogger("kindle-bta")
+DEFAULT_DATA = "/mnt/us/btaudio/data"
+DEFAULT_FIFO = "/tmp/kindle_audio.fifo"
+DEFAULT_STATUS = "/mnt/us/btaudio/run/engine.status"
+API_HOST = "127.0.0.1"
+API_PORT = 8321
+
+
+class AutoAcceptClassicPairing(PairingDelegate):
+    """AirPods use Classic SSP Just Works; no keyboard/display is required."""
+
+    def __init__(self):
+        super().__init__(io_capability=PairingDelegate.NO_OUTPUT_NO_INPUT)
+
+    async def accept(self):
+        return True
+
+    async def compare_numbers(self, number, digits):
+        return True
+
+    async def get_number(self):
+        return 0
+
+    async def display_number(self, number, digits):
+        return None
+
+
+class FifoPcmReader:
+    """Always drains the PCM FIFO; drops data while disconnected or overrun."""
+
+    def __init__(self, path: str, max_buffer: int = 65536):
+        self.path = path
+        self.max_buffer = max_buffer
+        self.fd = None
+        self.buffer = bytearray()
+        self.ready = asyncio.Event()
+        self.streaming = False
+        self.loop = None
+        self.dropped_bytes = 0
+
+    def start(self):
+        parent = os.path.dirname(self.path) or "."
+        os.makedirs(parent, exist_ok=True)
+        if not os.path.exists(self.path):
+            os.mkfifo(self.path, 0o600)
+        if not stat.S_ISFIFO(os.stat(self.path).st_mode):
+            raise RuntimeError(f"PCM path is not a FIFO: {self.path}")
+        self.fd = os.open(self.path, os.O_RDWR | os.O_NONBLOCK)
+        self.loop = asyncio.get_running_loop()
+        self.loop.add_reader(self.fd, self._on_readable)
+
+    def _on_readable(self):
+        while True:
+            try:
+                data = os.read(self.fd, 65536)
+            except BlockingIOError:
+                break
+            except OSError as error:
+                LOG.warning("PCM FIFO read failed: %s", error)
+                break
+            if not data:
+                break
+            if not self.streaming:
+                self.dropped_bytes += len(data)
+                continue
+            self.buffer.extend(data)
+            if len(self.buffer) > self.max_buffer:
+                excess = len(self.buffer) - self.max_buffer
+                del self.buffer[:excess]
+                self.dropped_bytes += excess
+            self.ready.set()
+
+    def set_streaming(self, enabled: bool):
+        self.streaming = bool(enabled)
+        if not enabled:
+            self.dropped_bytes += len(self.buffer)
+            self.buffer.clear()
+        self.ready.set()
+
+    async def read_exact(self, size: int) -> bytes:
+        while True:
+            if not self.streaming:
+                await self.ready.wait()
+                self.ready.clear()
+                continue
+            if len(self.buffer) >= size:
+                result = bytes(self.buffer[:size])
+                del self.buffer[:size]
+                return result
+            self.ready.clear()
+            if len(self.buffer) >= size:
+                continue
+            await self.ready.wait()
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                self.loop.remove_reader(self.fd)
+            except Exception:
+                pass
+            os.close(self.fd)
+            self.fd = None
+        self.streaming = False
+        self.buffer.clear()
+
+
+async def open_file_transport(path: str):
+    """Open the Kindle STP character device as a Bumble byte-stream transport."""
+    file_obj = open(path, "r+b", buffering=0)
+    loop = asyncio.get_running_loop()
+    read_transport, source = await loop.connect_read_pipe(StreamPacketSource, file_obj)
+    write_transport, _ = await loop.connect_write_pipe(asyncio.BaseProtocol, file_obj)
+
+    class FileTransport(Transport):
+        async def close(self):
+            read_transport.close()
+            write_transport.close()
+            file_obj.close()
+
+    return FileTransport(source, StreamPacketSink(write_transport))
+
+
+class AudioEngine:
+    def __init__(self, transport_spec: str, data_dir: str, fifo: str, status_file: str):
+        self.transport_spec = transport_spec
+        self.data_dir = data_dir
+        self.fifo_path = fifo
+        self.status_file = status_file
+        self.transport = None
+        self.device = None
+        self.connection = None
+        self.avdtp = None
+        self.stream = None
+        self.encoder = None
+        self.pcm = FifoPcmReader(fifo)
+        self.api = None
+        self.discovered = {}
+        self.status = {
+            "state": "starting", "controller": "not-open",
+            "connected": False, "streaming": False,
+            "device": None, "sample_rate": None, "channels": None,
+            "codec": None, "error": None,
+        }
+        self._shutdown = asyncio.Event()
+        self._operation_lock = asyncio.Lock()
+
+    def publish_status(self):
+        os.makedirs(os.path.dirname(self.status_file) or ".", exist_ok=True)
+        tmp = self.status_file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as output:
+            json.dump(self.status, output)
+        os.replace(tmp, self.status_file)
+
+    def set_status(self, **values):
+        self.status.update(values)
+        self.publish_status()
+
+    async def open_controller(self):
+        if not self.transport_spec.startswith("file:"):
+            raise RuntimeError("Only file:/dev/stpbt transport is enabled on Colorsoft")
+        path = self.transport_spec[5:]
+        self.transport = await asyncio.wait_for(open_file_transport(path), timeout=10)
+        self.device = Device.with_hci(
+            "Kindle Audio", "F0:F0:F0:F0:F0:F0",
+            self.transport.source, self.transport.sink,
+        )
+        self.device.classic_enabled = True
+        self.device.le_enabled = False
+        self.device.keystore = JsonKeyStore(
+            namespace=None, filename=os.path.join(self.data_dir, "pairing_keys.json")
+        )
+        self.device.pairing_config_factory = lambda connection=None: PairingConfig(
+            sc=False,
+            mitm=False,
+            bonding=True,
+            delegate=AutoAcceptClassicPairing(),
+        )
+        self.device.sdp_service_records = make_audio_source_service_sdp_records(
+            service_record_handle=0x00010001
+        )
+        await asyncio.wait_for(self.device.host.reset(), timeout=12)
+        await asyncio.sleep(0.2)
+        await asyncio.wait_for(self.device.power_on(), timeout=15)
+        await self.device.set_connectable(True)
+        await self.device.set_discoverable(True)
+        self.pcm.start()
+        self.set_status(state="ready", controller="initialized", connected=False)
+        LOG.info("MediaTek HCI controller initialized; control API ready")
+
+    async def scan_classic(self, duration: float = 10.0):
+        if self.device is None:
+            raise RuntimeError("Bluetooth controller is not initialized")
+        async with self._operation_lock:
+            self.discovered = {}
+
+            def on_result(address, class_of_device, eir_data, rssi):
+                addr = str(address)
+                name = "Unknown"
+                if eir_data:
+                    try:
+                        raw = eir_data.get(0x09) or eir_data.get(0x08)
+                        if raw:
+                            name = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+                    except Exception:
+                        pass
+                self.discovered[addr] = {
+                    "address": addr, "name": name, "protocol": "classic",
+                    "class_of_device": int(class_of_device), "rssi": int(rssi or -100),
+                }
+
+            self.device.on("inquiry_result", on_result)
+            self.set_status(state="scanning", error=None)
+            try:
+                await self.device.start_discovery()
+                await asyncio.sleep(max(2.0, min(float(duration), 20.0)))
+                await self.device.stop_discovery()
+            finally:
+                self.device.remove_listener("inquiry_result", on_result)
+            self.set_status(state="ready")
+            return list(self.discovered.values())
+
+    async def connect_and_stream(self, address: str):
+        if self.device is None:
+            raise RuntimeError("Bluetooth controller is not initialized")
+        async with self._operation_lock:
+            await self.disconnect()
+            self.set_status(state="connecting", error=None, device=address)
+            try:
+                self.connection = await asyncio.wait_for(
+                    self.device.connect(address, transport=BT_BR_EDR_TRANSPORT), timeout=30
+                )
+                await asyncio.wait_for(self.connection.authenticate(), timeout=30)
+                await asyncio.wait_for(self.connection.encrypt(), timeout=15)
+                version = await asyncio.wait_for(
+                    find_avdtp_service_with_connection(self.device, self.connection), timeout=15
+                )
+                if not version:
+                    raise RuntimeError("Remote device does not expose an A2DP service")
+                self.avdtp = await asyncio.wait_for(
+                    AvdtpProtocol.connect(self.connection, version), timeout=15
+                )
+                endpoints = await asyncio.wait_for(
+                    self.avdtp.discover_remote_endpoints(), timeout=15
+                )
+                sink = self.avdtp.find_remote_sink_by_codec(
+                    AVDTP_AUDIO_MEDIA_TYPE, A2DP_SBC_CODEC_TYPE
+                )
+                if sink is None:
+                    raise RuntimeError("Remote device has no SBC A2DP sink endpoint")
+
+                negotiated = negotiate_sbc(sink.capabilities)
+                self.encoder = SbcEncoder(negotiated)
+                packetizer = SbcRtpPacketizer(
+                    self.encoder, self.avdtp.l2cap_channel.peer_mtu
+                )
+                local_caps = make_local_sbc_capabilities()
+                pump = MediaPacketPump(self._packets(packetizer))
+                source = self.avdtp.add_source(local_caps, pump)
+                selected_codec = MediaCodecCapabilities(
+                    media_type=AVDTP_AUDIO_MEDIA_TYPE,
+                    media_codec_type=A2DP_SBC_CODEC_TYPE,
+                    media_codec_information=negotiated.as_bumble_codec(),
+                )
+                source.configuration = [
+                    ServiceCapabilities(AVDTP_MEDIA_TRANSPORT_SERVICE_CATEGORY),
+                    selected_codec,
+                ]
+                self.stream = await asyncio.wait_for(
+                    self.avdtp.create_stream(source, sink), timeout=20
+                )
+                self.pcm.set_streaming(True)
+                await asyncio.wait_for(self.stream.start(), timeout=15)
+                self.set_status(
+                    state="streaming", connected=True, streaming=True,
+                    device=address, sample_rate=negotiated.sample_rate,
+                    channels=negotiated.channels, codec="SBC",
+                    error=None,
+                )
+                return self.status
+            except Exception as error:
+                self.set_status(state="error", connected=False, streaming=False,
+                                error=str(error))
+                await self.disconnect()
+                raise
+
+    async def _packets(self, packetizer: SbcRtpPacketizer):
+        while True:
+            frames = []
+            for _ in range(packetizer.frames_per_packet):
+                frames.append(await self.pcm.read_exact(self.encoder.codesize))
+            yield packetizer.packet(frames)
+
+    async def disconnect(self):
+        self.pcm.set_streaming(False)
+        if self.stream is not None:
+            try:
+                if getattr(self.stream, "state", None) == 3:
+                    await asyncio.wait_for(self.stream.stop(), timeout=3)
+                if getattr(self.stream, "state", None) in (2, 3):
+                    await asyncio.wait_for(self.stream.close(), timeout=3)
+            except Exception as error:
+                LOG.warning("A2DP stream teardown: %s", error)
+            self.stream = None
+        if self.encoder is not None:
+            try:
+                self.encoder.close()
+            except Exception:
+                pass
+            self.encoder = None
+        if self.connection is not None:
+            try:
+                await asyncio.wait_for(self.connection.disconnect(), timeout=5)
+            except Exception:
+                pass
+            self.connection = None
+        self.avdtp = None
+        self.set_status(
+            state="ready" if self.device is not None else "stopped",
+            connected=False, streaming=False, device=None,
+            sample_rate=None, channels=None, codec=None,
+        )
+
+    async def run(self):
+        os.makedirs(self.data_dir, exist_ok=True)
+        await self.open_controller()
+        self.api = ControlServer(self)
+        self.api.start()
+        self.set_status(state="ready", api=f"http://{API_HOST}:{API_PORT}")
+        await self._shutdown.wait()
+
+    async def close(self):
+        self.set_status(state="stopping")
+        if self.api:
+            self.api.stop()
+            self.api = None
+        await self.disconnect()
+        self.pcm.close()
+        if self.transport:
+            await self.transport.close()
+            self.transport = None
+        self.set_status(state="stopped", controller="closed")
+
+
+class ControlHandler(BaseHTTPRequestHandler):
+    engine: AudioEngine = None
+
+    def log_message(self, fmt, *args):
+        LOG.debug("HTTP " + fmt, *args)
+
+    def send_json(self, data, code=200):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/status":
+            self.send_json(self.engine.status)
+            return
+        if parsed.path == "/scan":
+            future = asyncio.run_coroutine_threadsafe(
+                self.engine.scan_classic(10), self.engine_loop
+            )
+            try:
+                self.send_json({"ok": True, "devices": future.result(timeout=25)})
+            except Exception as error:
+                self.send_json({"ok": False, "error": str(error)}, 500)
+            return
+        if parsed.path == "/disconnect":
+            future = asyncio.run_coroutine_threadsafe(
+                self.engine.disconnect(), self.engine_loop
+            )
+            try:
+                future.result(timeout=10)
+                self.send_json({"ok": True})
+            except Exception as error:
+                self.send_json({"ok": False, "error": str(error)}, 500)
+            return
+        if parsed.path == "/connect":
+            query = parse_qs(parsed.query)
+            address = (query.get("addr") or [""])[0]
+            if not address:
+                self.send_json({"ok": False, "error": "addr is required"}, 400)
+                return
+            future = asyncio.run_coroutine_threadsafe(
+                self.engine.connect_and_stream(address), self.engine_loop
+            )
+            try:
+                self.send_json({"ok": True, "status": future.result(timeout=90)})
+            except Exception as error:
+                self.send_json({"ok": False, "error": str(error)}, 500)
+            return
+        self.send_json({"ok": False, "error": "not found"}, 404)
+
+
+class ControlServer:
+    def __init__(self, engine: AudioEngine):
+        self.engine = engine
+        self.server = None
+        self.thread = None
+
+    def start(self):
+        loop = asyncio.get_running_loop()
+        handler = type("EngineControlHandler", (ControlHandler,), {
+            "engine": self.engine, "engine_loop": loop,
+        })
+        self.server = ThreadingHTTPServer((API_HOST, API_PORT), handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+        if self.thread:
+            self.thread.join(timeout=3)
+            self.thread = None
+
+
+def preflight(transport: str):
+    if not transport.startswith("file:"):
+        raise RuntimeError("transport must be file:/dev/stpbt")
+    path = transport[5:]
+    if not os.path.exists(path):
+        raise RuntimeError(f"Bluetooth transport does not exist: {path}")
+    if not stat.S_ISCHR(os.stat(path).st_mode):
+        raise RuntimeError(f"Bluetooth transport is not a character device: {path}")
+    if not os.access(path, os.R_OK | os.W_OK):
+        raise RuntimeError(f"Bluetooth transport is not readable/writable: {path}")
+    library = ctypes.util.find_library("sbc") or "libsbc.so.1"
+    ctypes.CDLL(library)
+    LOG.info("Preflight passed: Bumble, libsbc, and %s are available", path)
+
+
+async def async_main(args):
+    engine = AudioEngine(args.transport, args.data_dir, args.fifo, args.status_file)
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, engine._shutdown.set)
+        except NotImplementedError:
+            pass
+    try:
+        await engine.run()
+    finally:
+        await engine.close()
+        if args.ready_file:
+            try:
+                os.unlink(args.ready_file)
+            except OSError:
+                pass
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--transport", default="file:/dev/stpbt")
+    parser.add_argument("--ready-file", default="/mnt/us/btaudio/run/engine.ready")
+    parser.add_argument("--status-file", default=DEFAULT_STATUS)
+    parser.add_argument("--data-dir", default=DEFAULT_DATA)
+    parser.add_argument("--fifo", default=DEFAULT_FIFO)
+    parser.add_argument("--log-level", default="INFO")
+    args = parser.parse_args()
+    logging.basicConfig(
+        level=getattr(logging, args.log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    if args.preflight:
+        preflight(args.transport)
+        return
+    os.makedirs(os.path.dirname(args.ready_file) or ".", exist_ok=True)
+    try:
+        asyncio.run(async_main(args))
+    except Exception as error:
+        LOG.exception("Bluetooth engine failed: %s", error)
+        raise
+    finally:
+        try:
+            os.unlink(args.ready_file)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()
