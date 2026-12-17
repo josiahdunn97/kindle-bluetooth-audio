@@ -66,6 +66,8 @@ write_state() {
         printf 'btmanagerd=%s\n' "$2"
         printf 'acsbtfd=%s\n' "$3"
         printf 'engine_pid=%s\n' "$4"
+        printf 'gst_path=%s\n' "$5"
+        printf 'gst_backup=%s\n' "$6"
     } > "$tmp" || return 1
     chmod 600 "$tmp" 2>/dev/null || :
     mv -f "$tmp" "$STATE"
@@ -81,6 +83,11 @@ engine_is_ours() {
 stop_engine() {
     pid=$1
     [ -n "$pid" ] || return 0
+    if ! kill -0 "$pid" 2>/dev/null; then
+        say "Recorded engine PID $pid is already stopped"
+        rm -f "$ENGINE_PID_FILE" "$READY"
+        return 0
+    fi
     if ! engine_is_ours "$pid"; then
         say "Refusing to signal PID $pid: it is not the recorded Bluetooth engine"
         return 1
@@ -102,6 +109,30 @@ stop_engine() {
     fi
     rm -f "$ENGINE_PID_FILE" "$READY"
     return 0
+}
+
+restore_gst() {
+    gst_path=$1
+    gst_backup=$2
+    [ -n "$gst_path" ] || return 0
+    if [ -f "$gst_backup" ]; then
+        say "Restoring original GStreamer launcher"
+        cp -p "$gst_backup" "$gst_path" || {
+            say "ERROR: failed to restore $gst_path from $gst_backup"
+            return 1
+        }
+        rm -f "$gst_backup"
+    else
+        say "WARNING: no GStreamer backup found at $gst_backup"
+    fi
+}
+
+install_gst_wrapper() {
+    gst_path=$1
+    [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
+    cp "$GST_WRAPPER" "$gst_path" || { fail "could not install GStreamer FIFO wrapper"; return 1; }
+    chmod 755 "$gst_path" || { fail "could not make GStreamer wrapper executable"; return 1; }
+    say "GStreamer mixersink now routes to the permanent PCM FIFO"
 }
 
 restore_stock() {
@@ -140,6 +171,9 @@ preflight() {
     [ -c "$DEVICE" ] || { fail "$DEVICE is not a character device"; return 1; }
     [ -x "$INITCTL" ] || { fail "initctl not executable at $INITCTL"; return 1; }
     [ -x "$ENGINE" ] || { fail "Bluetooth engine missing: $ENGINE"; return 1; }
+    [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
+    [ -n "$GST_PATH" ] && [ -x "$GST_PATH" ] || { fail "gst-launch-1.0 executable not found"; return 1; }
+    [ ! -e "$GST_BACKUP" ] || { fail "stale GStreamer backup exists; run emergency recovery first"; return 1; }
     "$ENGINE" --preflight >> "$LOG" 2>&1 || {
         fail "Bluetooth engine preflight failed; stock services left untouched"
         return 1
@@ -171,7 +205,9 @@ do_start() {
     job_running acsbtfd && acs_was=1
 
     rm -f "$READY" "$STATUS"
-    write_state starting "$bt_was" "$acs_was" "" || {
+    cp -p "$GST_PATH" "$GST_BACKUP" || { fail "could not back up $GST_PATH"; return 1; }
+    write_state starting "$bt_was" "$acs_was" "" "$GST_PATH" "$GST_BACKUP" || {
+        rm -f "$GST_BACKUP"
         fail "could not persist rollback state"
         return 1
     }
@@ -180,6 +216,7 @@ do_start() {
     if [ "$acs_was" = 1 ]; then
         say "Stopping acsbtfd"
         job_stop acsbtfd || {
+            restore_gst "$GST_PATH" "$GST_BACKUP" || :
             restore_stock "$bt_was" "$acs_was"
             rm -f "$STATE"
             fail "could not stop acsbtfd"
@@ -189,6 +226,7 @@ do_start() {
     if [ "$bt_was" = 1 ]; then
         say "Stopping btmanagerd"
         job_stop btmanagerd || {
+            restore_gst "$GST_PATH" "$GST_BACKUP" || :
             restore_stock "$bt_was" "$acs_was"
             rm -f "$STATE"
             fail "could not stop btmanagerd"
@@ -203,6 +241,7 @@ do_start() {
         n=$((n + 1))
     done
     if holders_of_device; then
+        restore_gst "$GST_PATH" "$GST_BACKUP" || :
         restore_stock "$bt_was" "$acs_was"
         rm -f "$STATE"
         fail "controller remains owned by another process; takeover aborted"
@@ -214,13 +253,20 @@ do_start() {
         >> "$LOG" 2>&1 &
     engine_pid=$!
     printf '%s\n' "$engine_pid" > "$ENGINE_PID_FILE"
-    write_state starting "$bt_was" "$acs_was" "$engine_pid"
+    write_state starting "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"
 
     n=0
     while [ "$n" -lt "$WAIT_SECS" ]; do
         if [ -f "$READY" ] && kill -0 "$engine_pid" 2>/dev/null; then
-            write_state active "$bt_was" "$acs_was" "$engine_pid"
-            say "Bluetooth engine reports ready; takeover active"
+            if ! install_gst_wrapper "$GST_PATH"; then
+                stop_engine "$engine_pid" || :
+                restore_gst "$GST_PATH" "$GST_BACKUP" || :
+                restore_stock "$bt_was" "$acs_was"
+                rm -f "$STATE"
+                return 1
+            fi
+            write_state active "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"
+            say "Bluetooth engine and GStreamer route are active"
             return 0
         fi
         if ! kill -0 "$engine_pid" 2>/dev/null; then
@@ -232,6 +278,7 @@ do_start() {
 
     say "Engine failed to become ready; rolling back"
     stop_engine "$engine_pid" || :
+    restore_gst "$GST_PATH" "$GST_BACKUP" || :
     restore_stock "$bt_was" "$acs_was"
     rm -f "$STATE"
     fail "A2DP engine did not reach ready state"
@@ -247,7 +294,10 @@ do_stop() {
     bt_was=$(read_state btmanagerd)
     acs_was=$(read_state acsbtfd)
     pid=$(read_state engine_pid)
-    stop_engine "$pid" || return 1
+    gst_path=$(read_state gst_path)
+    gst_backup=$(read_state gst_backup)
+    stop_engine "$pid" || say "WARNING: engine could not be safely stopped; restoring stock route anyway"
+    restore_gst "$gst_path" "$gst_backup" || say "WARNING: GStreamer launcher restore failed"
     restore_stock "$bt_was" "$acs_was"
     rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
     say "Takeover stopped; original Bluetooth service state restored"
@@ -264,9 +314,12 @@ do_recover() {
     bt_was=$(read_state btmanagerd)
     acs_was=$(read_state acsbtfd)
     pid=$(read_state engine_pid)
+    gst_path=$(read_state gst_path)
+    gst_backup=$(read_state gst_backup)
     if [ -n "$pid" ]; then
         stop_engine "$pid" || say "WARNING: engine PID could not be safely stopped"
     fi
+    restore_gst "$gst_path" "$gst_backup" || say "WARNING: GStreamer launcher restore failed"
     restore_stock "$bt_was" "$acs_was"
     rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
     say "Recovery completed"
@@ -275,6 +328,8 @@ do_recover() {
 do_status() {
     printf 'device=%s\n' "$DEVICE"
     printf 'engine=%s\n' "$ENGINE"
+    printf 'gst_wrapper=%s\n' "$GST_WRAPPER"
+    printf 'gst_launcher=%s\n' "$GST_PATH"
     printf 'state=%s\n' "$(read_state phase 2>/dev/null || echo inactive)"
     printf 'btmanagerd=%s\n' "$("$INITCTL" status btmanagerd 2>/dev/null || echo unavailable)"
     printf 'acsbtfd=%s\n' "$("$INITCTL" status acsbtfd 2>/dev/null || echo unavailable)"
