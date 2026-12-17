@@ -104,7 +104,8 @@ engine_is_ours() {
     [ -n "$pid" ] || return 1
     [ -r "$PROC_ROOT/$pid/cmdline" ] || return 1
     cmdline=$(tr '\000' ' ' < "$PROC_ROOT/$pid/cmdline" 2>/dev/null || :)
-    printf '%s' "$cmdline" | grep -Fq "$ENGINE" && return 0
+    printf '%s' "$cmdline" | grep -Fq "$BASE_DIR/bin/engine/main.py" && return 0
+    # Retain compatibility with an older Nuitka experimental bundle.
     printf '%s' "$cmdline" | grep -Fq "$BASE_DIR/bin/engine.dist/main.bin"
 }
 
