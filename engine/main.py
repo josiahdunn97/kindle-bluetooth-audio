@@ -476,6 +476,11 @@ class AudioEngine:
                 self.publish_status()
 
     async def close(self):
+        # Make the GStreamer wrapper fall back before closing the FIFO reader.
+        try:
+            os.unlink(self.ready_file)
+        except FileNotFoundError:
+            pass
         self.set_status(state="stopping")
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
