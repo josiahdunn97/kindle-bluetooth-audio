@@ -168,11 +168,12 @@ async def open_file_transport(path: str):
 
 
 class AudioEngine:
-    def __init__(self, transport_spec: str, data_dir: str, fifo: str, status_file: str):
+    def __init__(self, transport_spec: str, data_dir: str, fifo: str, status_file: str, ready_file: str):
         self.transport_spec = transport_spec
         self.data_dir = data_dir
         self.fifo_path = fifo
         self.status_file = status_file
+        self.ready_file = ready_file
         self.transport = None
         self.device = None
         self.connection = None
@@ -222,9 +223,9 @@ class AudioEngine:
             bonding=True,
             delegate=AutoAcceptClassicPairing(),
         )
-        self.device.sdp_service_records = make_audio_source_service_sdp_records(
-            service_record_handle=0x00010001
-        )
+        self.device.sdp_service_records = {
+            0x00010001: make_audio_source_service_sdp_records(0x00010001)
+        }
         await asyncio.wait_for(self.device.host.reset(), timeout=12)
         await asyncio.sleep(0.2)
         await asyncio.wait_for(self.device.power_on(), timeout=15)
@@ -373,6 +374,10 @@ class AudioEngine:
         self.api = ControlServer(self)
         self.api.start()
         self.set_status(state="ready", api=f"http://{API_HOST}:{API_PORT}")
+        ready_tmp = self.ready_file + ".tmp"
+        with open(ready_tmp, "w", encoding="utf-8") as marker:
+            marker.write("ready\\n")
+        os.replace(ready_tmp, self.ready_file)
         await self._shutdown.wait()
 
     async def close(self):
@@ -485,7 +490,7 @@ def preflight(transport: str):
 
 
 async def async_main(args):
-    engine = AudioEngine(args.transport, args.data_dir, args.fifo, args.status_file)
+    engine = AudioEngine(args.transport, args.data_dir, args.fifo, args.status_file, args.ready_file)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         try:
