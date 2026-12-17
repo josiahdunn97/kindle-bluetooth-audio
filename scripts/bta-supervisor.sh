@@ -291,7 +291,14 @@ do_start() {
         >> "$LOG" 2>&1 &
     engine_pid=$!
     printf '%s\n' "$engine_pid" > "$ENGINE_PID_FILE"
-    write_state starting "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"
+    if ! write_state starting "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"; then
+        stop_engine "$engine_pid" || :
+        restore_gst "$GST_PATH" "$GST_BACKUP" || :
+        restore_stock "$bt_was" "$acs_was"
+        rm -f "$STATE"
+        fail "could not persist engine PID rollback state"
+        return 1
+    fi
 
     n=0
     while [ "$n" -lt "$WAIT_SECS" ]; do
@@ -303,7 +310,14 @@ do_start() {
                 rm -f "$STATE"
                 return 1
             fi
-            write_state active "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"
+            if ! write_state active "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"; then
+                stop_engine "$engine_pid" || :
+                restore_gst "$GST_PATH" "$GST_BACKUP" || :
+                restore_stock "$bt_was" "$acs_was"
+                rm -f "$STATE"
+                fail "could not persist active takeover state"
+                return 1
+            fi
             say "Bluetooth engine and GStreamer route are active"
             return 0
         fi
