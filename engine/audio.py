@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import os
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
@@ -67,6 +68,25 @@ class NegotiatedSbc:
             "allocation": self.allocation,
             "bitpool": self.maximum_bitpool,
         }
+
+
+def resolve_sbc_library(explicit: Optional[str] = None) -> str:
+    """Resolve libsbc from an explicit path, environment, system, or known device path."""
+    if explicit:
+        return explicit
+    configured = os.environ.get("BTA_LIBSBC")
+    if configured:
+        return configured
+    discovered = ctypes.util.find_library("sbc")
+    if discovered:
+        return discovered
+    for candidate in (
+        "/mnt/us/btaudio/lib/libsbc.so.1",
+        "/mnt/us/tmp/libsbc.so.1",
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return "libsbc.so.1"
 
 
 def _first_common(mask, ordered: Iterable):
@@ -184,7 +204,7 @@ class SbcEncoder:
     """Thin BlueZ libsbc wrapper configured from the negotiated AVDTP result."""
 
     def __init__(self, config: NegotiatedSbc, library: Optional[str] = None):
-        name = library or ctypes.util.find_library("sbc") or "libsbc.so.1"
+        name = resolve_sbc_library(library)
         self.lib = ctypes.CDLL(name)
         self.state = ctypes.create_string_buffer(1024)
         self.lib.sbc_init.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
