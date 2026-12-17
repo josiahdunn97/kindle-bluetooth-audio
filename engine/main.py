@@ -316,7 +316,7 @@ class AudioEngine:
         if not re.fullmatch(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}", address):
             raise ValueError("invalid Bluetooth address")
         async with self._operation_lock:
-            await self.disconnect()
+            await self._disconnect_unlocked()
             self.set_status(state="connecting", error=None, device=address)
             try:
                 self.connection = await asyncio.wait_for(
@@ -377,7 +377,7 @@ class AudioEngine:
             except Exception as error:
                 self.set_status(state="error", connected=False, streaming=False,
                                 error=str(error))
-                await self.disconnect()
+                await self._disconnect_unlocked()
                 self.set_status(state="error", error=str(error), connected=False, streaming=False)
                 raise
 
@@ -389,6 +389,11 @@ class AudioEngine:
             yield packetizer.packet(frames)
 
     async def disconnect(self):
+        # Serialize API disconnects with scans and connection setup/teardown.
+        async with self._operation_lock:
+            await self._disconnect_unlocked()
+
+    async def _disconnect_unlocked(self):
         self.pcm.set_streaming(False)
         if self.stream is not None:
             try:
