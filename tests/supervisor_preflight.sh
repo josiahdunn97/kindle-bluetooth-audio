@@ -6,6 +6,17 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/run" "$TMP/proc"
 : > "$TMP/initctl.log"
+
+cat > "$TMP/gst-launch" <<'GST_ORIGINAL'
+#!/bin/sh
+echo original-gst-launch
+GST_ORIGINAL
+cat > "$TMP/gst-wrapper" <<'GST_WRAPPER'
+#!/bin/sh
+echo bluetooth-gst-wrapper
+GST_WRAPPER
+chmod +x "$TMP/gst-launch" "$TMP/gst-wrapper"
+
 cat > "$TMP/initctl" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >> "$BTA_INITCTL_LOG"
@@ -32,6 +43,7 @@ chmod +x "$TMP/initctl"
 if BTA_TEST_MODE=1 BTA_DEVICE=/dev/zero BTA_ENGINE="$TMP/no-engine" \
    BTA_RUN_DIR="$TMP/run" BTA_INITCTL="$TMP/initctl" \
    BTA_INITCTL_LOG="$TMP/initctl.log" BTA_PROC_ROOT="$TMP/proc" \
+   BTA_GST_PATH="$TMP/gst-launch" BTA_GST_WRAPPER="$TMP/gst-wrapper" \
    sh "$ROOT/scripts/bta-supervisor.sh" preflight >/dev/null 2>&1; then
     echo "FAIL: preflight accepted a missing engine" >&2
     exit 1
@@ -42,7 +54,7 @@ if [ -s "$TMP/initctl.log" ]; then
     exit 1
 fi
 
-# A fake engine exercises service stop, readiness gating, and exact restoration.
+# Fake engine exercises service stop, readiness gating, wrapper install, and restore.
 cat > "$TMP/engine" <<'ENGINE'
 #!/bin/sh
 [ "${1:-}" = --preflight ] && exit 0
@@ -61,7 +73,6 @@ ENGINE
 chmod +x "$TMP/engine"
 printf 'btmanagerd=running\nacsbtfd=running\n' > "$TMP/jobs"
 
-COMMON_ENV="BTA_TEST_MODE=1"
 export BTA_TEST_MODE=1
 export BTA_DEVICE=/dev/zero
 export BTA_ENGINE="$TMP/engine"
@@ -70,19 +81,24 @@ export BTA_INITCTL="$TMP/initctl"
 export BTA_INITCTL_LOG="$TMP/initctl.log"
 export BTA_JOB_STATE="$TMP/jobs"
 export BTA_PROC_ROOT="$TMP/proc"
+export BTA_GST_PATH="$TMP/gst-launch"
+export BTA_GST_WRAPPER="$TMP/gst-wrapper"
 export BTA_WAIT_SECS=3
 
 sh "$ROOT/scripts/bta-supervisor.sh" start >/dev/null
 grep -q '^phase=active$' "$TMP/run/takeover.state"
 grep -q '^btmanagerd=stopped$' "$TMP/jobs"
 grep -q '^acsbtfd=stopped$' "$TMP/jobs"
+grep -q "bluetooth-gst-wrapper" "$TMP/gst-launch"
 
 pid=$(sed -n 's/^engine_pid=//p' "$TMP/run/takeover.state")
 ln -s "/proc/$pid" "$TMP/proc/$pid"
 sh "$ROOT/scripts/bta-supervisor.sh" stop >/dev/null
 grep -q '^btmanagerd=running$' "$TMP/jobs"
 grep -q '^acsbtfd=running$' "$TMP/jobs"
+grep -q "original-gst-launch" "$TMP/gst-launch"
+[ ! -e "$TMP/run/gst-launch-1.0.orig" ]
 [ ! -e "$TMP/run/takeover.state" ]
 
 echo "PASS: missing backend is rejected before stock services are touched"
-echo "PASS: takeover readiness and rollback restore the original service state"
+echo "PASS: takeover, GStreamer wrapper, and rollback restore original state"
