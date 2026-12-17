@@ -254,9 +254,8 @@ class AudioEngine:
         self.device.sdp_service_records = {
             0x00010001: make_audio_source_service_sdp_records(0x00010001)
         }
-        await asyncio.wait_for(self.device.host.reset(), timeout=12)
-        await asyncio.sleep(0.2)
-        await asyncio.wait_for(self.device.power_on(), timeout=15)
+        # Device.power_on() performs the HCI reset itself; do not reset twice.
+        await asyncio.wait_for(self.device.power_on(), timeout=25)
         await self.device.set_connectable(True)
         await self.device.set_discoverable(True)
         self.pcm.start()
