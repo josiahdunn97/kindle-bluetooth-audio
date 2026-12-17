@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eux
+set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TMP=$(mktemp -d)
@@ -29,12 +29,21 @@ ARGS_FILE="$TMP/fallback.args" ARGV0_FILE="$TMP/fallback.argv0" "$TMP/gst-wrappe
 grep -Fxq "$TMP/gst-wrapper.bta-orig" "$TMP/fallback.argv0"
 grep -q '^mixersink$' "$TMP/fallback.args"
 
-# Emulate the supervised engine process and its fresh heartbeat.
+# Emulate the supervised engine process and wait until exec has installed argv[0].
 bash -c 'exec -a /tmp/engine/main.py sleep 60' &
 ENGINE_PID=$!
 printf '%s\n' "$ENGINE_PID" > "$TMP/engine.pid"
 : > "$TMP/engine.ready"
 : > "$TMP/engine.status"
+i=0
+while [ "$i" -lt 50 ]; do
+    if tr '\000' ' ' < "/proc/$ENGINE_PID/cmdline" 2>/dev/null | grep -q '/engine/main.py'; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 0.02
+done
+tr '\000' ' ' < "/proc/$ENGINE_PID/cmdline" | grep -q '/engine/main.py'
 
 ARGS_FILE="$TMP/routed.args" ARGV0_FILE="$TMP/routed.argv0" "$TMP/gst-wrapper" -e fdsrc '!' mixersink stream-type=Music
 grep -Fxq "$TMP/gst-wrapper.bta-orig" "$TMP/routed.argv0"
