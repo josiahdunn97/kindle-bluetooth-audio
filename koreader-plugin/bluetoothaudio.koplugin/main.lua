@@ -5,6 +5,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local UIManager = require("ui/uimanager")
+local _ = require("gettext")
 
 local SUPERVISOR = "/mnt/us/koreader/plugins/bluetoothaudio.koplugin/bin/bta-supervisor.sh"
 local API = "http://127.0.0.1:8321"
