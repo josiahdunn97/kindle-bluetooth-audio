@@ -42,3 +42,10 @@ The FIFO consumer is independent of the Bluetooth connection. It continuously dr
 - Pair, reconnect, and stream test separately on AirPods 4 and Soundcore 2.
 - KOReader restart and Kindle reboot do not leave the wrapper installed unless the supervisor has verified every dependency.
 - VoiceView is not part of the initial acceptance scope.
+
+
+## Implemented supervisor milestone (v0.4)
+
+`scripts/bta-supervisor.sh` is packaged as `bin/bta-supervisor.sh` inside the KOReader plugin. It provides `status`, `preflight`, `start`, `stop`, and `recover` operations. Takeover is transactional: preflight requires the external engine before any stock job is stopped; the original running state of `btmanagerd` and `acsbtfd` is recorded; `acsbtfd` is stopped before `btmanagerd`; the script refuses to continue if any process still owns `/dev/stpbt`; and engine readiness is bounded by a timeout. Failure rolls back the engine and restores the original job state.
+
+The KOReader menu exposes status, takeover, restore, and emergency recovery. The current backend is intentionally absent, so a start attempt exits at preflight without changing Kindle services. CI tests that refusal path and the four menu callbacks. This is lifecycle infrastructure, not an A2DP stack.
