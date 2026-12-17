@@ -4,7 +4,7 @@ from bumble.a2dp import SbcMediaCodecInformation
 from bumble.avdtp import MediaCodecCapabilities, AVDTP_MEDIA_CODEC_SERVICE_CATEGORY
 
 from audio import (
-    NegotiatedSbc, negotiate_sbc, make_local_sbc_capabilities, SbcRtpPacketizer,
+    NegotiatedSbc, negotiate_sbc, make_local_sbc_capabilities, SbcRtpPacketizer, SbcEncoder,
 )
 
 
@@ -37,6 +37,21 @@ class NegotiationTests(unittest.TestCase):
         caps = make_local_sbc_capabilities()
         self.assertEqual(caps.service_category, AVDTP_MEDIA_CODEC_SERVICE_CATEGORY)
         self.assertEqual(caps.media_codec_type, 0)
+
+    def test_libsbc_encoder_and_rtp_packetizer(self):
+        config = negotiate_sbc(peer_caps())
+        encoder = SbcEncoder(config)
+        try:
+            silence = bytes(encoder.codesize)
+            frame = encoder.encode(silence)
+            self.assertEqual(len(frame), encoder.frame_length)
+            packetizer = SbcRtpPacketizer(encoder, peer_mtu=672)
+            frames = [silence] * packetizer.frames_per_packet
+            packet = packetizer.packet(frames)
+            self.assertEqual(packet.payload[0], packetizer.frames_per_packet)
+            self.assertEqual(len(bytes(packet)), 13 + len(packet.payload))
+        finally:
+            encoder.close()
 
     def test_refuses_missing_sbc(self):
         with self.assertRaises(ValueError):
