@@ -329,6 +329,7 @@ class AudioEngine:
                 self.set_status(state="error", connected=False, streaming=False,
                                 error=str(error))
                 await self.disconnect()
+                self.set_status(state="error", error=str(error), connected=False, streaming=False)
                 raise
 
     async def _packets(self, packetizer: SbcRtpPacketizer):
