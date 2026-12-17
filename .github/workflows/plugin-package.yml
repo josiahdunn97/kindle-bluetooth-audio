@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-armv7-engine:
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,7 +40,7 @@ jobs:
 
   validate-and-package:
     needs: build-armv7-engine
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v4
       - name: Install Lua and native test dependencies
