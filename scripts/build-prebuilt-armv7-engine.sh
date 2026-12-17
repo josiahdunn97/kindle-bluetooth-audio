@@ -30,7 +30,7 @@ test -x "$TMP/python/bin/python3.11"
 cp -a "$TMP/python/." "$RUNTIME/"
 
 echo "Installing pure-Python Bumble and runtime dependencies..."
-python3 -m pip install --disable-pip-version-check --no-deps --no-compile \
+python3 -m pip install --disable-pip-version-check --no-deps --no-compile --only-binary=:all: \
   --target "$SITE" pyee==13.0.0 typing_extensions==4.15.0 bumble==0.0.226
 
 echo "Installing the CPython 3.11 ARMv7 cryptography wheel..."
