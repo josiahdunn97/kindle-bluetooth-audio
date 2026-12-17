@@ -213,6 +213,7 @@ class SbcEncoder:
         native.bitpool = values["bitpool"]
         native.endian = 0  # little-endian PCM
         self.config = config
+        self.closed = False
         self.codesize = int(self.lib.sbc_get_codesize(self.state))
         self.frame_length = int(self.lib.sbc_get_frame_length(self.state))
         if self.codesize <= 0 or self.frame_length <= 0:
