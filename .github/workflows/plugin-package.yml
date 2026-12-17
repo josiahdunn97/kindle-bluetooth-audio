@@ -1,10 +1,11 @@
-name: KOReader plugin package
+name: KOReader plugin package and smoke tests
 
 on:
   workflow_dispatch:
   push:
     paths:
       - "koreader-plugin/**"
+      - "tests/**"
       - ".github/workflows/plugin-package.yml"
 
 jobs:
@@ -16,18 +17,34 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y lua5.1 zip unzip
+      - name: Check against KOReader 2026.07.1 source tree
+        uses: actions/checkout@v4
+        with:
+          repository: koreader/koreader
+          ref: v2026.07.1
+          path: koreader-src
+      - name: Verify KOReader modules used by plugin exist
+        run: |
+          set -eu
+          test -f koreader-src/frontend/ui/widget/container/widgetcontainer.lua
+          test -f koreader-src/frontend/ui/widget/infomessage.lua
+          test -f koreader-src/frontend/ui/uimanager.lua
+          echo "PASS: all required KOReader modules exist in v2026.07.1"
       - name: Validate Lua sources
         run: |
           set -eu
-          find koreader-plugin/bluetoothaudio.koplugin -type f -name '*.lua' -print0 |
+          find koreader-plugin tests -type f -name '*.lua' -print0 |
             while IFS= read -r -d '' file; do
               luac5.1 -p "$file"
               echo "PASS syntax: $file"
             done
+      - name: Exercise plugin menu callback with isolated KOReader UI stubs
+        run: lua5.1 tests/plugin_smoke.lua
       - name: Enforce safe-mode packaging
         run: |
           set -eu
-          ! grep -nE 'require\(["'\''"]ffi["'\''"]\)|ffi\.load|/dev/stpbt|initctl stop|gst-launch'             koreader-plugin/bluetoothaudio.koplugin/main.lua
+          ! grep -nE 'ffi\.load|/dev/stpbt|initctl stop|gst-launch' koreader-plugin/bluetoothaudio.koplugin/main.lua
+          ! grep -nE 'require\(["'\''"]ffi["'\''"]\)' koreader-plugin/bluetoothaudio.koplugin/main.lua
           test -f koreader-plugin/bluetoothaudio.koplugin/_meta.lua
           test -f koreader-plugin/bluetoothaudio.koplugin/main.lua
       - name: Build installable KOReader ZIP
