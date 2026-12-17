@@ -11,6 +11,7 @@ PYTHON_SHA256=5e06b0814fe58e176ada96220ae17f099fc30b6761b9c979ab37d849697a77be
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT=${1:-$ROOT/build/engine/bin}
+case "$OUT" in /*) ;; *) OUT="$ROOT/$OUT" ;; esac
 TMP=${TMPDIR:-/tmp}/kindle-bta-build
 ARCHIVE=$TMP/$PYTHON_ARCHIVE
 RUNTIME=$OUT/python
@@ -29,14 +30,14 @@ test -x "$TMP/python/bin/python3.11"
 cp -a "$TMP/python/." "$RUNTIME/"
 
 echo "Installing pure-Python Bumble and runtime dependencies..."
-python3 -m pip install --disable-pip-version-check --no-deps \
+python3 -m pip install --disable-pip-version-check --no-deps --no-compile \
   --target "$SITE" pyee==13.0.0 typing_extensions==4.15.0 bumble==0.0.226
 
 echo "Installing the CPython 3.11 ARMv7 cryptography wheel..."
 printf '%s\n' \
   'cryptography==46.0.3 --hash=sha256:e5bf0ed4490068a2e72ac03d786693adeb909981cc596425d09032d372bcc849' \
   > "$TMP/armv7-requirements.txt"
-python3 -m pip install --disable-pip-version-check --no-deps --require-hashes \
+python3 -m pip install --disable-pip-version-check --no-deps --no-compile --require-hashes \
   --only-binary=:all: \
   --platform manylinux_2_28_armv7l \
   --implementation cp --python-version 3.11 --abi abi3 \
