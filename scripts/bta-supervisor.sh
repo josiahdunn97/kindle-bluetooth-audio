@@ -132,7 +132,7 @@ holders_of_device() {
             found=1
         fi
     done
-    return "$found"
+    if [ "$found" = 1 ]; then return 0; else return 1; fi
 }
 
 preflight() {
