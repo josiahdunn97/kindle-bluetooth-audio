@@ -1,50 +1,54 @@
 # Kindle Bluetooth Audio for KOReader
 
-Experimental standalone Bluetooth A2DP output for Kindle devices running KOReader.
+Experimental standalone Bluetooth audio stack for Kindle Colorsoft.
 
-## Current status: safe-mode recovery build
+## Current development status: v0.4 manager + recovery layer
 
-Version 0.3 removes the native SBC/FFI load from KOReader's process. This change is in response to a reported KOReader crash with the 0.2 prototype. The safe-mode build provides only a Tools-menu status message; it does not stream audio.
+The KOReader plugin now exposes **Status**, **Take Over**, **Restore Kindle**, and **Emergency Recovery** actions. A separate shell supervisor owns controller takeover transactions. It records whether Amazon's `btmanagerd` and `acsbtfd` jobs were running, stops the dependent service first, verifies exclusive ownership of `/dev/stpbt`, and restores only the services that were previously running.
 
-**Do not use the 0.2 prototype.** It is withdrawn pending investigation of the native-library integration crash.
+**The A2DP engine is not yet included.** The Take Over action deliberately refuses to stop Kindle Bluetooth services until an ARM engine is installed and passes its own preflight. The current ZIP is a manager/recovery development build, not an audio-capable release.
 
 ## Target
 
 - Kindle Colorsoft, firmware 5.19.6
 - KOReader 2026.07.1
-- ARMv7 hard-float / glibc 2.35
+- Linux 5.15.41-lab126, ARMv7 hard-float, glibc 2.35
 - Intended sinks: AirPods 4 (standard model) and Soundcore 2
 
-## Safety
+## Safety model
 
-The 0.3 plugin does not load FFI or native libraries, open `/dev/stpbt`, stop/restart Amazon Bluetooth services, replace GStreamer, alter pairing data, or patch ZenOS/KOReader core. Remove `bluetoothaudio.koplugin` to uninstall it.
+- No FFI or native library is loaded inside KOReader.
+- Bluetooth controller access belongs to a separate engine process.
+- The supervisor refuses takeover if the engine is absent or fails `--preflight`.
+- It never kills an arbitrary process holding `/dev/stpbt`.
+- It records original Upstart service state and restores only jobs it stopped.
+- Emergency recovery is independent of KOReader and the engine binary.
+- No VoiceView, HID/UHID, or AVRCP dependency is part of the audio design.
+- No ZenOS or KOReader core files are patched.
 
-## Install the safe-mode build
+## Install the manager development build
 
-1. Download the `bluetoothaudio-koplugin-safe-v0.3` artifact from the successful **KOReader plugin package** GitHub Actions run.
+1. Download the `bluetoothaudio-koplugin-manager-v0.4` artifact from the successful **KOReader plugin package and smoke tests** GitHub Actions run.
 2. Extract `bluetoothaudio.koplugin` into `/mnt/us/koreader/plugins/`.
 3. Restart KOReader.
-4. Open Tools → Bluetooth Audio (safe mode).
+4. Open Tools → Bluetooth Audio actions.
 
-This is a crash-isolation build, not a functional A2DP player.
+Until the separate A2DP engine is packaged, **Take Over** will report that the backend is missing and leave Kindle Bluetooth services untouched.
 
 ## Verified hardware facts
 
 - The Kindle's LuaJIT can load an ARMv7 hard-float `libsbc.so.1` and encode one SBC frame in a separate standalone smoke test.
-- That standalone result does not validate the FFI wrapper's ABI layout inside the plugin.
-- The Colorsoft was observed with `btmanagerd` holding `/dev/stpbt`; no controller takeover is implemented.
-- The device has GStreamer 1.20.6. No A2DP negotiation, RTP packetization, or AirPods playback has been demonstrated.
+- GStreamer 1.20.6 is available, including `mixersink`, `filesink`, `audioconvert`, and `audioresample`.
+- `btmanagerd` was observed holding `/dev/stpbt`; `acsbtfd` was running as a dependent service.
+- No A2DP negotiation, RTP streaming, or audible playback has yet been demonstrated on the Colorsoft.
 
-## Engineering milestones
+## Remaining engine milestones
 
-1. Isolate and reproduce the 0.2 crash outside KOReader before reintroducing any native library.
-2. Build the audio engine as a separate supervised process, not an in-process FFI component.
-3. Implement MediaTek controller transport and safe ownership/recovery.
-4. Implement audio-only AVDTP/A2DP negotiation, negotiated SBC settings, RTP packetization, and a permanent non-blocking PCM intake.
-5. Add pairing/connection controls and verify audible playback on AirPods 4 and Soundcore 2.
+1. Package an isolated ARMv7 Bumble runtime and a minimal audio-only engine.
+2. Validate MediaTek HCI transport ownership and controller initialization on Colorsoft.
+3. Implement Classic pairing, reconnect, AVDTP endpoint discovery, and negotiated SBC configuration.
+4. Implement SBC encoding, RTP packetization/timing, and a permanent PCM FIFO consumer that discards while disconnected.
+5. Add GStreamer 1.20.6 interception and LIPC compatibility with atomic restore.
+6. Verify audible playback on AirPods 4 and Soundcore 2.
 
 No release will be described as a working audio plugin until audible playback is confirmed on the target Kindle.
-
-## GitHub Actions
-
-The **KOReader plugin package** workflow validates Lua syntax, checks that the plugin entry point does not load FFI or touch system services, builds a ZIP, and uploads it as an artifact. The ARMv7 probe workflow separately builds native test artifacts. A passing package workflow is not evidence of Bluetooth functionality.
