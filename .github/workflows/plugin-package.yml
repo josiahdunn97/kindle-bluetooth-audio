@@ -59,13 +59,13 @@ jobs:
           mkdir -p koreader-plugin/bluetoothaudio.koplugin/bin
           cp scripts/bta-supervisor.sh koreader-plugin/bluetoothaudio.koplugin/bin/bta-supervisor.sh
           cd koreader-plugin
-          zip -r ../dist/bluetoothaudio-koplugin-safe-v0.3.zip bluetoothaudio.koplugin
+          zip -r ../dist/bluetoothaudio-koplugin-manager-v0.4.zip bluetoothaudio.koplugin
           cd ..
-          unzip -t dist/bluetoothaudio-koplugin-safe-v0.3.zip
-          sha256sum dist/bluetoothaudio-koplugin-safe-v0.3.zip
+          unzip -t dist/bluetoothaudio-koplugin-manager-v0.4.zip
+          sha256sum dist/bluetoothaudio-koplugin-manager-v0.4.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: bluetoothaudio-koplugin-safe-v0.3
-          path: dist/bluetoothaudio-koplugin-safe-v0.3.zip
+          name: bluetoothaudio-koplugin-manager-v0.4
+          path: dist/bluetoothaudio-koplugin-manager-v0.4.zip
           if-no-files-found: error
           retention-days: 30
