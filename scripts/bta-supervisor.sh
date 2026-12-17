@@ -345,10 +345,15 @@ do_recover() {
     # Recovery does not require the engine binary or plugin. It uses only the
     # recorded PID and original service state.
     acquire_lock || return 1
-    [ -f "$STATE" ] || {
-        say "No takeover state recorded; nothing to recover"
+    if [ ! -f "$STATE" ]; then
+        if [ -f "$GST_BACKUP" ] && [ -n "$GST_PATH" ]; then
+            restore_gst "$GST_PATH" "$GST_BACKUP" || return 1
+            say "Recovered orphaned GStreamer launcher backup"
+        else
+            say "No takeover state recorded; nothing to recover"
+        fi
         return 0
-    }
+    fi
     bt_was=$(read_state btmanagerd)
     acs_was=$(read_state acsbtfd)
     pid=$(read_state engine_pid)
