@@ -46,16 +46,15 @@ end
 
 local api_request_id = 0
 
-local function run_api_async(path, timeout, callback)
+local function run_async(command, timeout, callback)
     api_request_id = api_request_id + 1
     local prefix = "/mnt/us/btaudio/run/koplugin-api-" .. tostring(api_request_id)
     local output_path = prefix .. ".out"
     local done_path = prefix .. ".done"
-    local command = "mkdir -p /mnt/us/btaudio/run; rm -f '" .. output_path ..
-        "' '" .. done_path .. "'; (wget -qO- -T " .. tostring(timeout) ..
-        " '" .. API .. path .. "' > '" .. output_path ..
+    local launch = "mkdir -p /mnt/us/btaudio/run; rm -f '" .. output_path ..
+        "' '" .. done_path .. "'; (" .. command .. " > '" .. output_path ..
         "' 2>&1; echo $? > '" .. done_path .. "') >/dev/null 2>&1 &"
-    os.execute(command)
+    os.execute(launch)
 
     local attempts = 0
     local function poll()
@@ -78,6 +77,15 @@ local function run_api_async(path, timeout, callback)
         UIManager:scheduleIn(1, poll)
     end
     UIManager:scheduleIn(0.5, poll)
+end
+
+local function run_api_async(path, timeout, callback)
+    run_async("wget -qO- -T " .. tostring(timeout) ..
+        " '" .. API .. path .. "'", timeout, callback)
+end
+
+local function run_supervisor_async(action, timeout, callback)
+    run_async("sh " .. SUPERVISOR .. " " .. action, timeout, callback)
 end
 
 function BluetoothAudio:init()
@@ -148,7 +156,10 @@ function BluetoothAudio:addToMainMenu(menu_items)
         text = _("Bluetooth Audio: Take Over"),
         sorting_hint = "tools",
         callback = function()
-            self:_show_action(_("Bluetooth Takeover"), "start")
+            self:_show(_("Bluetooth Takeover"), _("Starting the standalone Bluetooth engine…"))
+            run_supervisor_async("start", 60, function(output)
+                self:_show(_("Bluetooth Takeover"), output)
+            end)
         end,
     }
     menu_items.bluetooth_audio_scan = {
@@ -182,14 +193,20 @@ function BluetoothAudio:addToMainMenu(menu_items)
         text = _("Bluetooth Audio: Restore Kindle"),
         sorting_hint = "tools",
         callback = function()
-            self:_show_action(_("Restore Kindle Bluetooth"), "stop")
+            self:_show(_("Restore Kindle Bluetooth"), _("Stopping the engine and restoring Kindle services…"))
+            run_supervisor_async("stop", 30, function(output)
+                self:_show(_("Restore Kindle Bluetooth"), output)
+            end)
         end,
     }
     menu_items.bluetooth_audio_recover = {
         text = _("Bluetooth Audio: Emergency Recovery"),
         sorting_hint = "tools",
         callback = function()
-            self:_show_action(_("Bluetooth Emergency Recovery"), "recover")
+            self:_show(_("Bluetooth Emergency Recovery"), _("Restoring the original Bluetooth and audio routes…"))
+            run_supervisor_async("recover", 30, function(output)
+                self:_show(_("Bluetooth Emergency Recovery"), output)
+            end)
         end,
     }
 end
