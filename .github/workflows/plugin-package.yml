@@ -10,6 +10,10 @@ on:
       - "scripts/**"
       - ".github/workflows/plugin-package.yml"
 
+concurrency:
+  group: bluetooth-audio-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-armv7-engine:
     runs-on: ubuntu-latest
