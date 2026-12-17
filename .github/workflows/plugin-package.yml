@@ -54,27 +54,33 @@ jobs:
           set -eu
           sh -n scripts/bta-supervisor.sh tests/supervisor_preflight.sh
           sh tests/supervisor_preflight.sh
-      - name: Enforce safe-mode packaging
+      - name: Enforce KOReader process isolation
         run: |
           set -eu
           ! grep -nE 'ffi\.load|/dev/stpbt|initctl stop|gst-launch' koreader-plugin/bluetoothaudio.koplugin/main.lua
           ! grep -nE 'require\(["'\''"]ffi["'\''"]\)' koreader-plugin/bluetoothaudio.koplugin/main.lua
           test -f koreader-plugin/bluetoothaudio.koplugin/_meta.lua
           test -f koreader-plugin/bluetoothaudio.koplugin/main.lua
+      - uses: actions/download-artifact@v4
+        with:
+          name: kindle-a2dp-engine-armv7
+          path: engine-bundle
       - name: Build installable KOReader ZIP
         run: |
           set -eu
           mkdir -p dist
           mkdir -p koreader-plugin/bluetoothaudio.koplugin/bin
           cp scripts/bta-supervisor.sh koreader-plugin/bluetoothaudio.koplugin/bin/bta-supervisor.sh
+          cp engine-bundle/bta-engine koreader-plugin/bluetoothaudio.koplugin/bin/bta-engine
+          cp -a engine-bundle/engine.dist koreader-plugin/bluetoothaudio.koplugin/bin/engine.dist
           cd koreader-plugin
-          zip -r ../dist/bluetoothaudio-koplugin-manager-v0.4.zip bluetoothaudio.koplugin
+          zip -r ../dist/bluetoothaudio-koplugin-experimental-v0.5.zip bluetoothaudio.koplugin
           cd ..
-          unzip -t dist/bluetoothaudio-koplugin-manager-v0.4.zip
-          sha256sum dist/bluetoothaudio-koplugin-manager-v0.4.zip
+          unzip -t dist/bluetoothaudio-koplugin-experimental-v0.5.zip
+          sha256sum dist/bluetoothaudio-koplugin-experimental-v0.5.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: bluetoothaudio-koplugin-manager-v0.4
-          path: dist/bluetoothaudio-koplugin-manager-v0.4.zip
+          name: bluetoothaudio-koplugin-experimental-v0.5
+          path: dist/bluetoothaudio-koplugin-experimental-v0.5.zip
           if-no-files-found: error
           retention-days: 30
