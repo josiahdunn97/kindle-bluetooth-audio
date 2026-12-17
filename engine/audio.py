@@ -80,7 +80,11 @@ def resolve_sbc_library(explicit: Optional[str] = None) -> str:
     discovered = ctypes.util.find_library("sbc")
     if discovered:
         return discovered
+    bundled = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "lib", "libsbc.so.1")
+    )
     for candidate in (
+        bundled,
         "/mnt/us/btaudio/lib/libsbc.so.1",
         "/mnt/us/tmp/libsbc.so.1",
     ):
