@@ -24,9 +24,14 @@
 #endif
 #define MAX_ARGS 4096
 
+#ifdef ORIGINAL
+static char original_path[4096] = ORIGINAL;
+#else
 static char original_path[4096];
+#endif
 
 static void load_original_path(void) {
+#ifndef ORIGINAL
     FILE *f = fopen(ORIGINAL_FILE, "r");
     size_t n;
     if (!f) return;
@@ -40,6 +45,7 @@ static void load_original_path(void) {
     while (n > 0 && (original_path[n - 1] == '\\n' || original_path[n - 1] == '\\r')) {
         original_path[--n] = '\\0';
     }
+#endif
 }
 
 static int engine_is_healthy(void) {
