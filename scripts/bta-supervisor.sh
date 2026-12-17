@@ -49,6 +49,28 @@ job_running() {
     "$INITCTL" status "$1" 2>/dev/null | grep -q 'start/running'
 }
 
+wait_job_stopped() {
+    service=$1
+    n=0
+    while [ "$n" -lt 5 ]; do
+        if ! job_running "$service"; then return 0; fi
+        sleep 1
+        n=$((n + 1))
+    done
+    return 1
+}
+
+wait_job_running() {
+    service=$1
+    n=0
+    while [ "$n" -lt 10 ]; do
+        if job_running "$service"; then return 0; fi
+        sleep 1
+        n=$((n + 1))
+    done
+    return 1
+}
+
 job_stop() {
     "$INITCTL" stop "$1" >/dev/null 2>&1
 }
@@ -149,11 +171,19 @@ restore_stock() {
     # takeover; never turn on a service that the user had already stopped.
     if [ "$btmanagerd" = 1 ] && ! job_running btmanagerd; then
         say "Restoring btmanagerd"
-        job_start btmanagerd || say "WARNING: could not restart btmanagerd"
+        if job_start btmanagerd; then
+            wait_job_running btmanagerd || say "WARNING: btmanagerd did not reach running state"
+        else
+            say "WARNING: could not restart btmanagerd"
+        fi
     fi
     if [ "$acsbtfd" = 1 ] && ! job_running acsbtfd; then
         say "Restoring acsbtfd"
-        job_start acsbtfd || say "WARNING: could not restart acsbtfd"
+        if job_start acsbtfd; then
+            wait_job_running acsbtfd || say "WARNING: acsbtfd did not reach running state"
+        else
+            say "WARNING: could not restart acsbtfd"
+        fi
     fi
 }
 
@@ -223,7 +253,7 @@ do_start() {
     # acsbtfd depends on btmanagerd. Stop the dependent service first.
     if [ "$acs_was" = 1 ]; then
         say "Stopping acsbtfd"
-        job_stop acsbtfd || {
+        job_stop acsbtfd && wait_job_stopped acsbtfd || {
             restore_gst "$GST_PATH" "$GST_BACKUP" || :
             restore_stock "$bt_was" "$acs_was"
             rm -f "$STATE"
@@ -233,7 +263,7 @@ do_start() {
     fi
     if [ "$bt_was" = 1 ]; then
         say "Stopping btmanagerd"
-        job_stop btmanagerd || {
+        job_stop btmanagerd && wait_job_stopped btmanagerd || {
             restore_gst "$GST_PATH" "$GST_BACKUP" || :
             restore_stock "$bt_was" "$acs_was"
             rm -f "$STATE"
