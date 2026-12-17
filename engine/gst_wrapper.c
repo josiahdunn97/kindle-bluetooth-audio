@@ -73,7 +73,7 @@ static int engine_is_healthy(void) {
 
 static void exec_original(int argc, char **argv) {
     (void)argc;
-    execv(ORIGINAL, argv);
+    execv(original_path, argv);
     fprintf(stderr, "Bluetooth audio wrapper: cannot execute original gst-launch-1.0: %s\n",
             strerror(errno));
     _exit(127);
