@@ -20,7 +20,6 @@ GST_PATH=${BTA_GST_PATH:-$(readlink -f "$GST_CMD" 2>/dev/null || echo "$GST_CMD"
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
 GST_BACKUP=${GST_PATH:+$GST_PATH.bta-orig}
-ORIGINAL_PATH_FILE=$RUN_DIR/gst-launch-original.path
 PROC_ROOT=${BTA_PROC_ROOT:-/proc}
 INITCTL=${BTA_INITCTL:-/sbin/initctl}
 LOCK_DIR=$RUN_DIR/supervisor.lock
@@ -150,7 +149,7 @@ restore_gst() {
             say "ERROR: failed to restore $gst_path from $gst_backup"
             return 1
         }
-        rm -f "$gst_backup" "$ORIGINAL_PATH_FILE" "$ORIGINAL_PATH_FILE.tmp"
+        rm -f "$gst_backup"
     else
         say "WARNING: no GStreamer backup found at $gst_backup"
     fi
@@ -212,7 +211,6 @@ preflight() {
     [ -n "$GST_PATH" ] && [ -x "$GST_PATH" ] || { fail "gst-launch-1.0 executable not found"; return 1; }
     [ -w "$(dirname "$GST_PATH")" ] || { fail "GStreamer launcher directory is not writable"; return 1; }
     [ -n "$GST_BACKUP" ] && [ ! -e "$GST_BACKUP" ] || { fail "stale GStreamer backup exists; run emergency recovery first"; return 1; }
-    [ ! -e "$ORIGINAL_PATH_FILE" ] || { fail "stale GStreamer original-path file exists; run emergency recovery first"; return 1; }
     "$ENGINE" --preflight >> "$LOG" 2>&1 || {
         fail "Bluetooth engine preflight failed; stock services left untouched"
         return 1
@@ -252,13 +250,6 @@ do_start() {
         fail "could not back up $GST_PATH"
         return 1
     }
-    printf '%s\\n' "$GST_BACKUP" > "$ORIGINAL_PATH_FILE.tmp" &&
-        mv "$ORIGINAL_PATH_FILE.tmp" "$ORIGINAL_PATH_FILE" || {
-            restore_gst "$GST_PATH" "$GST_BACKUP" || :
-            rm -f "$STATE"
-            fail "could not persist original GStreamer launcher path"
-            return 1
-        }
 
     # acsbtfd depends on btmanagerd. Stop the dependent service first.
     if [ "$acs_was" = 1 ]; then
