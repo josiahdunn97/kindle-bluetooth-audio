@@ -8,6 +8,10 @@ local scheduled = {}
 local original_io_open = io.open
 local original_os_remove = os.remove
 
+package.preload["gettext"] = function()
+    return function(value) return value end
+end
+
 package.preload["ui/widget/container/widgetcontainer"] = function()
     local WidgetContainer = {}
     function WidgetContainer:extend(definition)
