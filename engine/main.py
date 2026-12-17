@@ -211,10 +211,11 @@ class AudioEngine:
         self.pcm = FifoPcmReader(fifo)
         self.api = None
         self.discovered = {}
+        self.last_device = None
         self.status = {
             "state": "starting", "controller": "not-open",
             "connected": False, "streaming": False,
-            "device": None, "sample_rate": None, "channels": None,
+            "device": None, "last_device": None, "sample_rate": None, "channels": None,
             "codec": None, "error": None,
         }
         self._shutdown = asyncio.Event()
@@ -294,12 +295,12 @@ class AudioEngine:
                 self.device.remove_listener("inquiry_result", on_result)
             # Classic inquiry responses often omit the friendly name. Request
             # it only for a small bounded set so a scan cannot hang on sleepers.
-            for item in list(self.discovered.values())[:8]:
+            for item in list(self.discovered.values())[:5]:
                 if item["name"] == "Unknown":
                     try:
                         item["name"] = await asyncio.wait_for(
                             self.device.request_remote_name(Address(item["address"])),
-                            timeout=3,
+                            timeout=2,
                         )
                     except Exception:
                         pass
@@ -320,6 +321,9 @@ class AudioEngine:
                 )
                 await asyncio.wait_for(self.connection.authenticate(), timeout=30)
                 await asyncio.wait_for(self.connection.encrypt(), timeout=15)
+                self.last_device = address
+                self.save_last_device()
+                self.set_status(last_device=address)
                 version = await asyncio.wait_for(
                     find_avdtp_service_with_connection(self.connection), timeout=15
                 )
@@ -411,12 +415,44 @@ class AudioEngine:
             sample_rate=None, channels=None, codec=None,
         )
 
+    def load_last_device(self):
+        path = os.path.join(self.data_dir, "last_device.json")
+        try:
+            with open(path, "r", encoding="utf-8") as source:
+                data = json.load(source)
+            address = data.get("address")
+            if isinstance(address, str) and re.fullmatch(
+                r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}", address
+            ):
+                self.last_device = address
+                self.status["last_device"] = address
+        except (OSError, ValueError, TypeError):
+            self.last_device = None
+
+    def save_last_device(self):
+        if not self.last_device:
+            return
+        path = os.path.join(self.data_dir, "last_device.json")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as output:
+            json.dump({"address": self.last_device}, output)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+
+    async def reconnect_last(self):
+        if not self.last_device:
+            self.load_last_device()
+        if not self.last_device:
+            raise RuntimeError("No previously paired device is saved")
+        return await self.connect_and_stream(self.last_device)
+
     async def run(self):
         os.makedirs(self.data_dir, mode=0o700, exist_ok=True)
         try:
             os.chmod(self.data_dir, 0o700)
         except OSError:
             pass
+        self.load_last_device()
         await self.open_controller()
         self.api = ControlServer(self)
         self.api.start()
@@ -485,6 +521,15 @@ class ControlHandler(BaseHTTPRequestHandler):
             except Exception as error:
                 self.send_json({"ok": False, "error": str(error)}, 500)
             return
+        if parsed.path == "/reconnect":
+            future = asyncio.run_coroutine_threadsafe(
+                self.engine.reconnect_last(), self.engine_loop
+            )
+            try:
+                self.send_json({"ok": True, "status": future.result(timeout=180)})
+            except Exception as error:
+                self.send_json({"ok": False, "error": str(error)}, 500)
+            return
         if parsed.path == "/disconnect":
             future = asyncio.run_coroutine_threadsafe(
                 self.engine.disconnect(), self.engine_loop
@@ -505,7 +550,7 @@ class ControlHandler(BaseHTTPRequestHandler):
                 self.engine.connect_and_stream(address), self.engine_loop
             )
             try:
-                self.send_json({"ok": True, "status": future.result(timeout=90)})
+                self.send_json({"ok": True, "status": future.result(timeout=180)})
             except Exception as error:
                 self.send_json({"ok": False, "error": str(error)}, 500)
             return
