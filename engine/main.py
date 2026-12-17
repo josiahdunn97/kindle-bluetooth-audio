@@ -38,7 +38,7 @@ from bumble.avdtp import (
     find_avdtp_service_with_connection,
 )
 from bumble.core import BT_BR_EDR_TRANSPORT
-from bumble.device import Device
+from bumble.device import Device, DeviceConfiguration
 from bumble.hci import Address
 from bumble.keys import JsonKeyStore
 from bumble.pairing import PairingConfig, PairingDelegate
@@ -238,12 +238,19 @@ class AudioEngine:
             raise RuntimeError("Only file:/dev/stpbt transport is enabled on Colorsoft")
         path = self.transport_spec[5:]
         self.transport = await asyncio.wait_for(open_file_transport(path), timeout=10)
-        self.device = Device.with_hci(
-            "Kindle Audio", "F0:F0:F0:F0:F0:F0",
-            self.transport.source, self.transport.sink,
+        # Configure Classic/LE before constructing Device. Bumble copies these
+        # values into its Host-facing state during __init__; mutating the public
+        # attributes afterward does not reliably configure the controller.
+        device_config = DeviceConfiguration(
+            name="Kindle Audio",
+            classic_enabled=True,
+            le_enabled=False,
+            connectable=True,
+            discoverable=True,
         )
-        self.device.classic_enabled = True
-        self.device.le_enabled = False
+        self.device = Device.from_config_with_hci(
+            device_config, self.transport.source, self.transport.sink
+        )
         self.device.keystore = JsonKeyStore(
             namespace=None, filename=os.path.join(self.data_dir, "pairing_keys.json")
         )
@@ -253,9 +260,11 @@ class AudioEngine:
             bonding=True,
             delegate=AutoAcceptClassicPairing(),
         )
-        self.device.sdp_service_records = {
-            0x00010001: make_audio_source_service_sdp_records(0x00010001)
-        }
+        # Bumble's SDP server owns the service-record registry. Each value
+        # is a list[ServiceAttribute], as returned by the A2DP helper.
+        self.device.sdp_server.service_records[0x00010001] = (
+            make_audio_source_service_sdp_records(0x00010001)
+        )
         # Device.power_on() performs the HCI reset itself; do not reset twice.
         await asyncio.wait_for(self.device.power_on(), timeout=25)
         await self.device.set_connectable(True)
