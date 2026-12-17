@@ -38,6 +38,7 @@ from bumble.avdtp import (
     find_avdtp_service_with_connection,
 )
 from bumble.core import BT_BR_EDR_TRANSPORT
+from bumble.crypto import EccKey
 from bumble.device import Device, DeviceConfiguration
 from bumble.hci import Address
 from bumble.keys import JsonKeyStore
@@ -45,7 +46,7 @@ from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.rtp import MediaPacket
 from bumble.transport.common import StreamPacketSink, StreamPacketSource, Transport
 
-from audio import SbcEncoder, SbcRtpPacketizer, make_local_sbc_capabilities, negotiate_sbc
+from audio import (SbcEncoder, SbcRtpPacketizer, make_local_sbc_capabilities, negotiate_sbc, resolve_sbc_library)
 
 LOG = logging.getLogger("kindle-bta")
 DEFAULT_DATA = "/mnt/us/btaudio/data"
@@ -616,9 +617,17 @@ def preflight(transport: str):
         raise RuntimeError(f"Bluetooth transport is not a character device: {path}")
     if not os.access(path, os.R_OK | os.W_OK):
         raise RuntimeError(f"Bluetooth transport is not readable/writable: {path}")
-    library = ctypes.util.find_library("sbc") or "libsbc.so.1"
+    if EccKey.__module__ != "bumble.crypto.cryptography":
+        raise RuntimeError(
+            "Bumble's pure-Python crypto fallback is disabled for pairing; "
+            "the bundled cryptography wheel did not load"
+        )
+    library = resolve_sbc_library()
     ctypes.CDLL(library)
-    LOG.info("Preflight passed: Bumble, libsbc, and %s are available", path)
+    LOG.info(
+        "Preflight passed: Bumble, cryptography, libsbc (%s), and %s are available",
+        library, path,
+    )
 
 
 async def async_main(args):
