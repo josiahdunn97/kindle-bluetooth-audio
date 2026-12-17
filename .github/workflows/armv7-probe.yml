@@ -64,3 +64,5 @@ jobs:
             build/armv7/libsbc.so.1
           if-no-files-found: error
           retention-days: 14
+
+# Trigger ARMv7 SBC dependency packaging after user approval.
