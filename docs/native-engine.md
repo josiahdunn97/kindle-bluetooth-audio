@@ -59,3 +59,10 @@ This is a real successful SBC encode on the target Kindle. The smoke test's bitp
 ## Colorsoft controller ownership observation (2026-12-16)
 
 A read-only `/proc/*/fd` scan on the target found exactly one visible holder of `/dev/stpbt`: PID 2206, `btmanagerd`. `acsbtfd` was running (PID 2297) but was not seen holding the node. `audiomgrd` was `stop/waiting`. This confirms the stock Bluetooth manager owns the controller device at the time of the scan. It does not establish whether `initctl stop btmanagerd` is safe, whether the job respawns, whether `acsbtfd` is a dependent service, or whether the manager restores cleanly. Do not stop either service as part of installation or testing until job definitions, dependencies, and a tested rollback/restart procedure are understood.
+
+
+## v0.4 supervisor integration
+
+The plugin now exposes four actions backed by a standalone shell supervisor. The supervisor's engine contract is explicit: the ARM executable must accept `--preflight`, then `--transport file:/dev/stpbt --ready-file PATH --status-file PATH`, and create the ready marker only after controller initialization. The supervisor does not infer readiness from a process merely existing. It refuses to stop `btmanagerd` or `acsbtfd` if the engine is missing or its preflight fails.
+
+This closes part of the service-ownership/recovery design, but it does not supply the engine. The next implementation unit is the independent Bumble-based Classic/A2DP source process. The upstream Bumble project is Apache-2.0; the separate KHP A2DP pull request is GPL-3.0 and is not copied into this MIT-licensed repository. The new engine will use Bumble APIs directly rather than importing KHP code.
