@@ -3,7 +3,7 @@
 FROM arm32v7/python:3.11-slim-bookworm
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    build-essential patchelf python3-dev libffi-dev libssl-dev zlib1g-dev \
+    build-essential patchelf file binutils python3-dev libffi-dev libssl-dev zlib1g-dev \
     rustc cargo libsbc-dev \
     && rm -rf /var/lib/apt/lists/*
 
@@ -38,3 +38,6 @@ RUN set -eu; \
     file "$DIST/main.bin" "$DIST/ld-linux-armhf.so.3"; \
     arm_flag=$(readelf -h "$DIST/main.bin" | grep 'Machine:'); \
     echo "$arm_flag"
+
+FROM scratch
+COPY --from=0 /out/main.dist /main.dist
