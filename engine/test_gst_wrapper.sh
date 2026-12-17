@@ -12,6 +12,7 @@ trap cleanup EXIT HUP INT TERM
 
 cat > "$TMP/gst-wrapper.bta-orig" <<'ORIGINAL'
 #!/bin/sh
+printf '%s\n' "$0" > "$ARGV0_FILE"
 printf '%s\n' "$@" > "$ARGS_FILE"
 ORIGINAL
 chmod +x "$TMP/gst-wrapper.bta-orig"
@@ -24,7 +25,8 @@ cc -O2 \
   -o "$TMP/gst-wrapper" "$ROOT/engine/gst_wrapper.c"
 
 # Without a healthy engine, even mixersink pipelines must go to stock GStreamer.
-ARGS_FILE="$TMP/fallback.args" "$TMP/gst-wrapper" -e fdsrc '!' mixersink stream-type=Music
+ARGS_FILE="$TMP/fallback.args" ARGV0_FILE="$TMP/fallback.argv0" "$TMP/gst-wrapper" -e fdsrc '!' mixersink stream-type=Music
+grep -Fxq "$TMP/gst-wrapper.bta-orig" "$TMP/fallback.argv0"
 grep -q '^mixersink$' "$TMP/fallback.args"
 
 # Emulate the supervised engine process and its fresh heartbeat.
@@ -34,7 +36,8 @@ printf '%s\n' "$ENGINE_PID" > "$TMP/engine.pid"
 : > "$TMP/engine.ready"
 : > "$TMP/engine.status"
 
-ARGS_FILE="$TMP/routed.args" "$TMP/gst-wrapper" -e fdsrc '!' mixersink stream-type=Music
+ARGS_FILE="$TMP/routed.args" ARGV0_FILE="$TMP/routed.argv0" "$TMP/gst-wrapper" -e fdsrc '!' mixersink stream-type=Music
+grep -Fxq "$TMP/gst-wrapper.bta-orig" "$TMP/routed.argv0"
 grep -q '^audioconvert$' "$TMP/routed.args"
 grep -q '^audioresample$' "$TMP/routed.args"
 grep -q '^audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved$' "$TMP/routed.args"
