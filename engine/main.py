@@ -7,6 +7,7 @@ through a localhost HTTP control API; KOReader never loads Bumble or libsbc.
 from __future__ import annotations
 
 import argparse
+import audioop
 import asyncio
 import ctypes
 import ctypes.util
@@ -167,6 +168,32 @@ async def open_file_transport(path: str):
     return FileTransport(source, StreamPacketSink(write_transport))
 
 
+class PcmNormalizer:
+    """Convert fixed 44.1 kHz stereo FIFO PCM to the negotiated SBC PCM format."""
+
+    def __init__(self, reader: FifoPcmReader, sample_rate: int, channels: int):
+        self.reader = reader
+        self.sample_rate = sample_rate
+        self.channels = channels
+        self.rate_state = None
+        self.buffer = bytearray()
+
+    async def read_exact(self, size: int) -> bytes:
+        while len(self.buffer) < size:
+            chunk = await self.reader.read_exact(4096)
+            if self.channels == 1:
+                chunk = audioop.tomono(chunk, 2, 0.5, 0.5)
+            if self.sample_rate != 44100:
+                chunk, self.rate_state = audioop.ratecv(
+                    chunk, 2, self.channels, 44100, self.sample_rate,
+                    self.rate_state,
+                )
+            self.buffer.extend(chunk)
+        result = bytes(self.buffer[:size])
+        del self.buffer[:size]
+        return result
+
+
 class AudioEngine:
     def __init__(self, transport_spec: str, data_dir: str, fifo: str, status_file: str, ready_file: str):
         self.transport_spec = transport_spec
@@ -191,6 +218,7 @@ class AudioEngine:
         }
         self._shutdown = asyncio.Event()
         self._operation_lock = asyncio.Lock()
+        self._heartbeat_task = None
 
     def publish_status(self):
         os.makedirs(os.path.dirname(self.status_file) or ".", exist_ok=True)
@@ -298,11 +326,12 @@ class AudioEngine:
 
                 negotiated = negotiate_sbc(sink.capabilities)
                 self.encoder = SbcEncoder(negotiated)
+                normalizer = PcmNormalizer(self.pcm, negotiated.sample_rate, negotiated.channels)
                 packetizer = SbcRtpPacketizer(
                     self.encoder, self.avdtp.l2cap_channel.peer_mtu
                 )
                 local_caps = make_local_sbc_capabilities()
-                pump = MediaPacketPump(self._packets(packetizer))
+                pump = MediaPacketPump(self._packets(packetizer, normalizer))
                 source = self.avdtp.add_source(local_caps, pump)
                 selected_codec = MediaCodecCapabilities(
                     media_type=AVDTP_AUDIO_MEDIA_TYPE,
@@ -332,11 +361,11 @@ class AudioEngine:
                 self.set_status(state="error", error=str(error), connected=False, streaming=False)
                 raise
 
-    async def _packets(self, packetizer: SbcRtpPacketizer):
+    async def _packets(self, packetizer: SbcRtpPacketizer, normalizer: PcmNormalizer):
         while True:
             frames = []
             for _ in range(packetizer.frames_per_packet):
-                frames.append(await self.pcm.read_exact(self.encoder.codesize))
+                frames.append(await normalizer.read_exact(self.encoder.codesize))
             yield packetizer.packet(frames)
 
     async def disconnect(self):
@@ -374,6 +403,7 @@ class AudioEngine:
         await self.open_controller()
         self.api = ControlServer(self)
         self.api.start()
+        self._heartbeat_task = asyncio.create_task(self._heartbeat())
         self.set_status(state="ready", api=f"http://{API_HOST}:{API_PORT}")
         ready_tmp = self.ready_file + ".tmp"
         with open(ready_tmp, "w", encoding="utf-8") as marker:
@@ -381,8 +411,23 @@ class AudioEngine:
         os.replace(ready_tmp, self.ready_file)
         await self._shutdown.wait()
 
+    async def _heartbeat(self):
+        while True:
+            await asyncio.sleep(2)
+            try:
+                os.utime(self.status_file, None)
+            except OSError:
+                self.publish_status()
+
     async def close(self):
         self.set_status(state="stopping")
+        if self._heartbeat_task:
+            self._heartbeat_task.cancel()
+            try:
+                await self._heartbeat_task
+            except asyncio.CancelledError:
+                pass
+            self._heartbeat_task = None
         if self.api:
             self.api.stop()
             self.api = None
