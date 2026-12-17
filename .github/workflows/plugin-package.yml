@@ -11,7 +11,7 @@ on:
       - ".github/workflows/plugin-package.yml"
 
 concurrency:
-  group: bluetooth-audio-${{ github.ref }}
+  group: bluetooth-audio-ubuntu2404-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
