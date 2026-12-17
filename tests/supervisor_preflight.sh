@@ -3,7 +3,12 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+ENGINE_PID=
+cleanup() {
+    if [ -n "$ENGINE_PID" ]; then kill "$ENGINE_PID" 2>/dev/null || :; fi
+    rm -rf "$TMP"
+}
+trap cleanup EXIT HUP INT TERM
 mkdir -p "$TMP/run" "$TMP/proc"
 : > "$TMP/initctl.log"
 
@@ -39,7 +44,6 @@ esac
 MOCK
 chmod +x "$TMP/initctl"
 
-# Missing engine must fail preflight before any Upstart service is touched.
 if BTA_TEST_MODE=1 BTA_DEVICE=/dev/zero BTA_ENGINE="$TMP/no-engine" \
    BTA_RUN_DIR="$TMP/run" BTA_INITCTL="$TMP/initctl" \
    BTA_INITCTL_LOG="$TMP/initctl.log" BTA_PROC_ROOT="$TMP/proc" \
@@ -54,7 +58,6 @@ if [ -s "$TMP/initctl.log" ]; then
     exit 1
 fi
 
-# Fake engine exercises service stop, readiness gating, wrapper install, and restore.
 cat > "$TMP/engine" <<'ENGINE'
 #!/bin/sh
 [ "${1:-}" = --preflight ] && exit 0
@@ -96,7 +99,7 @@ pid=$(sed -n 's/^engine_pid=//p' "$TMP/run/takeover.state")
 ln -s "/proc/$pid" "$TMP/proc/$pid"
 sh "$ROOT/scripts/bta-supervisor.sh" stop >/dev/null
 ENGINE_PID=
-grep -q '^btmanagerd=running "$TMP/jobs"
+grep -q '^btmanagerd=running$' "$TMP/jobs"
 grep -q '^acsbtfd=running$' "$TMP/jobs"
 grep -q "original-gst-launch" "$TMP/gst-launch"
 [ ! -e "$TMP/gst-launch.bta-orig" ]
@@ -110,21 +113,7 @@ cp "$TMP/gst-wrapper" "$TMP/gst-launch"
 sh "$ROOT/scripts/bta-supervisor.sh" recover >/dev/null
 grep -q "original-gst-launch" "$TMP/gst-launch"
 [ ! -e "$TMP/gst-launch.bta-orig" ]
+[ ! -e "$TMP/run/gst-launch-original.path" ]
 
 echo "PASS: missing backend is rejected before stock services are touched"
-echo "PASS: takeover, GStreamer wrapper, and rollback restore original state"
- "$TMP/jobs"
-grep -q '^acsbtfd=running$' "$TMP/jobs"
-grep -q "original-gst-launch" "$TMP/gst-launch"
-[ ! -e "$TMP/gst-launch.bta-orig" ]
-[ ! -e "$TMP/run/takeover.state" ]
-
-# Recovery also repairs a backup left behind if state metadata was lost.
-cp -p "$TMP/gst-launch" "$TMP/gst-launch.bta-orig"
-cp "$TMP/gst-wrapper" "$TMP/gst-launch"
-sh "$ROOT/scripts/bta-supervisor.sh" recover >/dev/null
-grep -q "original-gst-launch" "$TMP/gst-launch"
-[ ! -e "$TMP/gst-launch.bta-orig" ]
-
-echo "PASS: missing backend is rejected before stock services are touched"
-echo "PASS: takeover, GStreamer wrapper, and rollback restore original state"
+echo "PASS: takeover, colocated GStreamer backup, and rollback restore original state"
