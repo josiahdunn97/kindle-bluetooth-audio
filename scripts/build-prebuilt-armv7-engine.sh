@@ -47,6 +47,30 @@ if ! "$READELF" -h "$LIBFFI" | grep -q 'Machine:.*ARM'; then
 fi
 cp -L "$LIBFFI" "$RUNTIME/lib/libffi.so.8"
 
+# Bundle the ARM hard-float SBC runtime beside the engine. audio.py resolves
+# this as ../lib/libsbc.so.1, so the final plugin ZIP is self-contained.
+LIBSBC=/usr/lib/arm-linux-gnueabihf/libsbc.so.1
+if [ ! -e "$LIBSBC" ]; then
+  echo "ERROR: expected ARMhf libsbc at $LIBSBC" >&2
+  find /usr/lib -path '*arm-linux-gnueabihf*' -name 'libsbc.so*' -print 2>/dev/null || true
+  exit 1
+fi
+if ! "$READELF" -h "$LIBSBC" | grep -q 'Machine:.*ARM'; then
+  echo "ERROR: $LIBSBC is not an ARM library" >&2
+  exit 1
+fi
+mkdir -p "$OUT/lib"
+cp -L "$LIBSBC" "$OUT/lib/libsbc.so.1"
+max_glibc=$("$READELF" --version-info "$OUT/lib/libsbc.so.1" | grep -Eo 'GLIBC_[0-9]+[.][0-9]+' | sort -Vu | tail -1 || true)
+if [ -n "$max_glibc" ]; then
+  newest=$(printf '%s\\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)
+  if [ "$newest" != GLIBC_2.35 ]; then
+    echo "ERROR: bundled libsbc requires $max_glibc, newer than Kindle glibc 2.35" >&2
+    exit 1
+  fi
+fi
+echo "PASS: bundled ARMhf libsbc ($max_glibc)"
+
 echo "Installing pure-Python Bumble and runtime dependencies..."
 python3 -m pip install --disable-pip-version-check --no-deps --no-compile --only-binary=:all: \
   --target "$SITE" pyee==13.0.0 typing_extensions==4.15.0 pycparser==2.23 bumble==0.0.226
