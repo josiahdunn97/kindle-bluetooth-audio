@@ -66,6 +66,7 @@ jobs:
           set -eu
           test -f koreader-src/frontend/ui/widget/container/widgetcontainer.lua
           test -f koreader-src/frontend/ui/widget/infomessage.lua
+          test -f koreader-src/frontend/ui/widget/inputdialog.lua
           test -f koreader-src/frontend/ui/uimanager.lua
           echo "PASS: all required KOReader modules exist in v2026.07.1"
       - name: Validate Lua sources
