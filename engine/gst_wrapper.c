@@ -33,7 +33,8 @@ static void load_original_path(void) {
     ssize_t n = readlink("/proc/self/exe", executable_path, sizeof(executable_path) - 1);
     if (n <= 0 || (size_t)n >= sizeof(executable_path) - 16) return;
     executable_path[n] = '\\0';
-    snprintf(original_path, sizeof(original_path), "%s.bta-orig", executable_path);
+    memcpy(original_path, executable_path, (size_t)n);
+    memcpy(original_path + n, ".bta-orig", sizeof(".bta-orig"));
 #endif
 }
 
