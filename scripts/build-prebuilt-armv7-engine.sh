@@ -33,11 +33,14 @@ python3 -m pip install --disable-pip-version-check --no-deps \
   --target "$SITE" pyee==13.0.0 typing_extensions==4.15.0 bumble==0.0.226
 
 echo "Installing the CPython 3.11 ARMv7 cryptography wheel..."
-python3 -m pip install --disable-pip-version-check --no-deps \
+printf '%s\n' \
+  'cryptography==46.0.3 --hash=sha256:e5bf0ed4490068a2e72ac03d786693adeb909981cc596425d09032d372bcc849' \
+  > "$TMP/armv7-requirements.txt"
+python3 -m pip install --disable-pip-version-check --no-deps --require-hashes \
   --only-binary=:all: \
   --platform manylinux_2_28_armv7l \
   --implementation cp --python-version 3.11 --abi abi3 \
-  --target "$SITE" cryptography==46.0.3
+  --target "$SITE" -r "$TMP/armv7-requirements.txt"
 
 cp "$ROOT/engine/main.py" "$OUT/engine/main.py"
 cp "$ROOT/engine/audio.py" "$OUT/engine/audio.py"
