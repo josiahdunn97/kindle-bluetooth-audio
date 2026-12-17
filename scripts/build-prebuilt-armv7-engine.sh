@@ -61,15 +61,25 @@ if ! "$READELF" -h "$LIBSBC" | grep -q 'Machine:.*ARM'; then
 fi
 mkdir -p "$OUT/lib"
 cp -L "$LIBSBC" "$OUT/lib/libsbc.so.1"
-max_glibc=$("$READELF" --version-info "$OUT/lib/libsbc.so.1" | grep -Eo 'GLIBC_[0-9]+[.][0-9]+' | sort -Vu | tail -1 || true)
+KINDLE_GLIBC_MAJOR=2
+KINDLE_GLIBC_MINOR=35
+# Highest GLIBC_<major>.<minor> symbol version required, compared numerically
+# (so 2.4 < 2.35), independent of sort -V behavior.
+max_glibc=$("$READELF" --version-info "$OUT/lib/libsbc.so.1" |
+  grep -Eo 'GLIBC_[0-9]+[.][0-9]+' |
+  sed 's/^GLIBC_//' |
+  awk -F. '{ if (!seen || $1 > M || ($1 == M && $2 > m)) { M = $1; m = $2; seen = 1 } }
+           END { if (seen) print M "." m }' || true)
 if [ -n "$max_glibc" ]; then
-  newest=$(printf '%s\\n' GLIBC_2.35 "$max_glibc" | sort -V | tail -1)
-  if [ "$newest" != GLIBC_2.35 ]; then
-    echo "ERROR: bundled libsbc requires $max_glibc, newer than Kindle glibc 2.35" >&2
+  req_major=${max_glibc%%.*}
+  req_minor=${max_glibc#*.}
+  if [ "$req_major" -gt "$KINDLE_GLIBC_MAJOR" ] ||
+     { [ "$req_major" -eq "$KINDLE_GLIBC_MAJOR" ] && [ "$req_minor" -gt "$KINDLE_GLIBC_MINOR" ]; }; then
+    echo "ERROR: bundled libsbc requires GLIBC_$max_glibc, newer than Kindle glibc $KINDLE_GLIBC_MAJOR.$KINDLE_GLIBC_MINOR" >&2
     exit 1
   fi
 fi
-echo "PASS: bundled ARMhf libsbc ($max_glibc)"
+echo "PASS: bundled ARMhf libsbc (max GLIBC_${max_glibc:-none})"
 
 echo "Installing pure-Python Bumble and runtime dependencies..."
 python3 -m pip install --disable-pip-version-check --no-deps --no-compile --only-binary=:all: \
