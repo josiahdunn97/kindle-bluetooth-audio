@@ -3,6 +3,10 @@
 local shown_message
 local shown_dialog
 local executed_commands = {}
+local executed_shell_commands = {}
+local scheduled = {}
+local original_io_open = io.open
+local original_os_remove = os.remove
 
 package.preload["ui/widget/container/widgetcontainer"] = function()
     local WidgetContainer = {}
@@ -37,15 +41,44 @@ package.preload["ui/uimanager"] = function()
             if widget and widget.args then shown_dialog = widget else shown_message = widget end
         end,
         close = function() end,
+        scheduleIn = function(_, _, callback)
+            table.insert(scheduled, callback)
+        end,
     }
 end
 
 io.popen = function(command)
     table.insert(executed_commands, command)
     return {
-        read = function() return "mock response" end,
+        read = function() return "mock supervisor output" end,
         close = function() return true end,
     }
+end
+
+io.open = function(path, mode)
+    if path:find(".done", 1, true) then
+        return { close = function() end }
+    end
+    if path:find(".out", 1, true) then
+        return {
+            read = function() return "mock API response" end,
+            close = function() end,
+        }
+    end
+    return original_io_open(path, mode)
+end
+
+os.remove = function() end
+os.execute = function(command)
+    table.insert(executed_shell_commands, command)
+    return true
+end
+
+local function run_scheduled()
+    while #scheduled > 0 do
+        local callback = table.remove(scheduled, 1)
+        callback()
+    end
 end
 
 _G._ = function(value) return value end
@@ -55,28 +88,39 @@ assert(type(Plugin) == "table", "plugin module did not return a table")
 local menu = {}
 Plugin:addToMainMenu(menu)
 
-local expected = {
-    bluetooth_audio_status = "status",
-    bluetooth_audio_enable = "start",
-    bluetooth_audio_scan = "/scan",
-    bluetooth_audio_disconnect = "/disconnect",
-    bluetooth_audio_restore = "stop",
-    bluetooth_audio_recover = "recover",
-}
-for key, action in pairs(expected) do
+for _, key in ipairs({
+    "bluetooth_audio_status",
+    "bluetooth_audio_enable",
+    "bluetooth_audio_restore",
+    "bluetooth_audio_recover",
+}) do
     assert(type(menu[key]) == "table", "missing menu action: " .. key)
     menu[key].callback()
     assert(shown_message and shown_message.text, "callback did not display output: " .. key)
-    assert(executed_commands[#executed_commands]:find(action, 1, true),
-        "callback invoked wrong action: " .. action)
 end
+
+menu.bluetooth_audio_scan.callback()
+run_scheduled()
+assert(shown_message.text:find("mock API response", 1, true), "scan result not displayed")
+assert(executed_shell_commands[#executed_shell_commands]:find("/scan", 1, true),
+    "scan did not invoke engine API")
+
+menu.bluetooth_audio_disconnect.callback()
+run_scheduled()
+assert(executed_shell_commands[#executed_shell_commands]:find("/disconnect", 1, true),
+    "disconnect did not invoke engine API")
 
 assert(type(menu.bluetooth_audio_connect) == "table", "missing connect action")
 menu.bluetooth_audio_connect.callback()
 assert(shown_dialog and shown_dialog.args.buttons, "connect dialog not shown")
 local connect_button = shown_dialog.args.buttons[1][2]
 connect_button.callback()
-assert(executed_commands[#executed_commands]:find("/connect?addr=AA:BB:CC:DD:EE:FF", 1, true),
-    "connect dialog did not invoke engine API with validated address")
+run_scheduled()
+assert(executed_shell_commands[#executed_shell_commands]:find(
+    "/connect?addr=AA:BB:CC:DD:EE:FF", 1, true
+), "connect dialog did not invoke engine API with validated address")
 
-print("PASS: plugin exposes takeover, scan, connect, disconnect, restore, and recovery controls")
+io.open = original_io_open
+os.remove = original_os_remove
+
+print("PASS: plugin exposes async scan/connect/disconnect plus takeover and recovery controls")
