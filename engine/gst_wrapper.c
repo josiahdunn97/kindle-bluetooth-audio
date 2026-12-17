@@ -1,0 +1,107 @@
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#define ORIGINAL "/mnt/us/btaudio/run/gst-launch-1.0.orig"
+#define READY    "/mnt/us/btaudio/run/engine.ready"
+#define PIDFILE  "/mnt/us/btaudio/run/engine.pid"
+#define STATUS   "/mnt/us/btaudio/run/engine.status"
+#define PCM_FIFO "/tmp/kindle_audio.fifo"
+#define MAX_ARGS 4096
+
+static int engine_is_healthy(void) {
+    char pid_text[32];
+    char proc_path[64];
+    char cmdline[4096];
+    struct stat st;
+    FILE *f;
+    long pid;
+    size_t n;
+
+    if (access(READY, F_OK) != 0) return 0;
+    f = fopen(PIDFILE, "r");
+    if (!f) return 0;
+    if (!fgets(pid_text, sizeof(pid_text), f)) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    pid = strtol(pid_text, NULL, 10);
+    if (pid <= 1 || kill((pid_t)pid, 0) != 0) return 0;
+
+    snprintf(proc_path, sizeof(proc_path), "/proc/%ld/cmdline", pid);
+    f = fopen(proc_path, "rb");
+    if (!f) return 0;
+    n = fread(cmdline, 1, sizeof(cmdline) - 1, f);
+    fclose(f);
+    cmdline[n] = '\0';
+    if (!strstr(cmdline, "engine.dist/main.bin")) return 0;
+
+    if (stat(STATUS, &st) != 0) return 0;
+    if (time(NULL) - st.st_mtime > 10) return 0;
+    return 1;
+}
+
+static void exec_original(int argc, char **argv) {
+    (void)argc;
+    execv(ORIGINAL, argv);
+    fprintf(stderr, "Bluetooth audio wrapper: cannot execute original gst-launch-1.0: %s\n",
+            strerror(errno));
+    _exit(127);
+}
+
+int main(int argc, char **argv) {
+    int i, out = 0, found = 0;
+    char **next_argv;
+
+    if (!engine_is_healthy()) exec_original(argc, argv);
+
+    for (i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "mixersink") == 0) {
+            found = 1;
+            break;
+        }
+    }
+    if (!found) exec_original(argc, argv);
+
+    /* mixersink is expected to be the terminal element. If it is followed
+       by another pipeline element, preserve stock behavior rather than
+       creating an invalid pipeline. */
+    for (i = i + 1; i < argc; ++i) {
+        if (strcmp(argv[i], "!") == 0) exec_original(argc, argv);
+    }
+
+    next_argv = calloc((size_t)argc + 16, sizeof(char *));
+    if (!next_argv) exec_original(argc, argv);
+    next_argv[out++] = (char *)ORIGINAL;
+
+    for (i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "mixersink") != 0) {
+            next_argv[out++] = argv[i];
+            continue;
+        }
+
+        next_argv[out++] = "audioconvert";
+        next_argv[out++] = "!";
+        next_argv[out++] = "audioresample";
+        next_argv[out++] = "!";
+        next_argv[out++] = "audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved";
+        next_argv[out++] = "!";
+        next_argv[out++] = "filesink";
+        next_argv[out++] = "location=" PCM_FIFO;
+        next_argv[out++] = "sync=false";
+
+        /* Drop mixersink-specific properties after the element name. */
+        while (i + 1 < argc && strcmp(argv[i + 1], "!") != 0) ++i;
+    }
+    next_argv[out] = NULL;
+    execv(ORIGINAL, next_argv);
+    fprintf(stderr, "Bluetooth audio wrapper: gst-launch exec failed: %s\n",
+            strerror(errno));
+    _exit(127);
+}
