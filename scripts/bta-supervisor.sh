@@ -416,10 +416,16 @@ do_stop() {
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
     stop_engine "$pid" || say "WARNING: engine could not be safely stopped; restoring stock route anyway"
-    restore_gst "$gst_path" "$gst_backup" || say "WARNING: GStreamer launcher restore failed"
+    restore_ok=1
+    restore_gst "$gst_path" "$gst_backup" || restore_ok=0
     restore_stock "$bt_was" "$acs_was"
-    rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
-    say "Takeover stopped; original Bluetooth service state restored"
+    if [ "$restore_ok" = 1 ]; then
+        rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
+        say "Takeover stopped; original Bluetooth service state restored"
+    else
+        say "ERROR: recovery state retained because the GStreamer bind mount could not be safely removed"
+        return 1
+    fi
 }
 
 do_recover() {
@@ -443,10 +449,16 @@ do_recover() {
     if [ -n "$pid" ]; then
         stop_engine "$pid" || say "WARNING: engine PID could not be safely stopped"
     fi
-    restore_gst "$gst_path" "$gst_backup" || say "WARNING: GStreamer launcher restore failed"
-    restore_stock "$bt_was" "$acs_was"
-    rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
-    say "Recovery completed"
+    restore_ok=1
+    restore_gst "$gst_path" "$gst_backup" || restore_ok=0
+    restore_stock "$bt_was" "$acsbtfd"
+    if [ "$restore_ok" = 1 ]; then
+        rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
+        say "Recovery completed"
+    else
+        say "ERROR: recovery state retained because the GStreamer bind mount could not be safely removed"
+        return 1
+    fi
 }
 
 do_status() {
