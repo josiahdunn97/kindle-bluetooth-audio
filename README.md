@@ -31,7 +31,7 @@ The repository now contains the independent Bluetooth engine and the complete ta
 2. The supervisor records whether `acsbtfd` and `btmanagerd` were running.
 3. It stops `acsbtfd` before `btmanagerd`, then verifies that no process still owns `/dev/stpbt`.
 4. The isolated engine opens the controller, resets/powers it through Bumble, starts the local control API, opens the PCM FIFO, and publishes a ready marker only after initialization.
-5. The supervisor backs up the original `gst-launch-1.0` executable and installs a small wrapper. The wrapper redirects terminal `mixersink` pipelines to the PCM FIFO only while the engine is healthy.
+5. The supervisor copies the original `gst-launch-1.0` executable to `/mnt/us/btaudio/gst-launch-1.0.original`, verifies the copy, and temporarily bind-mounts the wrapper over the system path. This does not write to the read-only `/usr` filesystem. The wrapper executes the saved original binary for normal pipelines and redirects terminal `mixersink` pipelines to the PCM FIFO only while the engine is healthy. Stop/recovery unmounts the wrapper and verifies the untouched system binary against the backup.
 6. On stop or recovery, the engine is stopped, the original GStreamer launcher is restored, and only the Bluetooth services that were running before takeover are restarted.
 
 The engine exposes a localhost-only control API on port 8321 for status, Classic inquiry, connection/pairing, and disconnect. The KOReader plugin calls it through BusyBox `wget`.
@@ -44,7 +44,7 @@ The engine exposes a localhost-only control API on port 8321 for status, Classic
 - No write to `/dev/stpbt` occurs before the stock service ownership check.
 - The supervisor does not stop stock Bluetooth services unless engine preflight succeeds.
 - GStreamer is backed up before replacement and restored by normal stop and emergency recovery.
-- The GStreamer wrapper falls back to the original binary if the engine is missing, dead, or has a stale heartbeat.
+- The GStreamer wrapper falls back to the saved original binary if the engine is missing, dead, or has a stale heartbeat. The wrapper is activated with a temporary bind mount; `/usr/bin/gst-launch-1.0` is never overwritten.
 - No ZenOS or KOReader core files are patched.
 - No HID/UHID or AVRCP dependency; headset media-button controls are out of scope.
 - Native VoiceView is out of scope.
