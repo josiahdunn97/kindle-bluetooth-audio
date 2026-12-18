@@ -197,12 +197,13 @@ class PcmNormalizer:
 
 
 class AudioEngine:
-    def __init__(self, transport_spec: str, data_dir: str, fifo: str, status_file: str, ready_file: str):
+    def __init__(self, transport_spec: str, data_dir: str, fifo: str, status_file: str, ready_file: str, sbc_profile: str = "default"):
         self.transport_spec = transport_spec
         self.data_dir = data_dir
         self.fifo_path = fifo
         self.status_file = status_file
         self.ready_file = ready_file
+        self.sbc_profile = sbc_profile
         self.transport = None
         self.device = None
         self.connection = None
@@ -217,7 +218,8 @@ class AudioEngine:
             "state": "starting", "controller": "not-open",
             "connected": False, "streaming": False,
             "device": None, "last_device": None, "sample_rate": None, "channels": None,
-            "codec": None, "error": None,
+            "codec": None, "sbc_profile": sbc_profile, "channel_mode": None,
+            "bitpool": None, "error": None,
         }
         self._shutdown = asyncio.Event()
         self._operation_lock = asyncio.Lock()
@@ -355,7 +357,15 @@ class AudioEngine:
                 if sink is None:
                     raise RuntimeError("Remote device has no SBC A2DP sink endpoint")
 
-                negotiated = negotiate_sbc(sink.capabilities)
+                negotiated = negotiate_sbc(sink.capabilities, self.sbc_profile)
+                mode_names = {0: "MONO", 1: "DUAL_CHANNEL", 2: "STEREO", 3: "JOINT_STEREO"}
+                LOG.info(
+                    "SBC profile=%s selected: rate=%d Hz mode=%s bitpool=%d..%d blocks=%d subbands=%d",
+                    self.sbc_profile, negotiated.sample_rate,
+                    mode_names.get(negotiated.channel_mode, str(negotiated.channel_mode)),
+                    negotiated.minimum_bitpool, negotiated.maximum_bitpool,
+                    negotiated.blocks, negotiated.subbands,
+                )
                 self.encoder = SbcEncoder(negotiated)
                 normalizer = PcmNormalizer(self.pcm, negotiated.sample_rate, negotiated.channels)
                 # The media-channel MTU is not known until the stream is
@@ -386,6 +396,9 @@ class AudioEngine:
                     state="streaming", connected=True, streaming=True,
                     device=address, sample_rate=negotiated.sample_rate,
                     channels=negotiated.channels, codec="SBC",
+                    sbc_profile=self.sbc_profile,
+                    channel_mode=mode_names.get(negotiated.channel_mode, str(negotiated.channel_mode)),
+                    bitpool=negotiated.maximum_bitpool,
                     error=None,
                 )
                 return self.status
@@ -649,7 +662,7 @@ def preflight(transport: str):
 
 
 async def async_main(args):
-    engine = AudioEngine(args.transport, args.data_dir, args.fifo, args.status_file, args.ready_file)
+    engine = AudioEngine(args.transport, args.data_dir, args.fifo, args.status_file, args.ready_file, args.sbc_profile)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         try:
@@ -676,6 +689,11 @@ def main():
     parser.add_argument("--data-dir", default=DEFAULT_DATA)
     parser.add_argument("--fifo", default=DEFAULT_FIFO)
     parser.add_argument("--log-level", default="INFO")
+    parser.add_argument(
+        "--sbc-profile", choices=("default", "A", "B", "C"),
+        default=os.environ.get("BTA_SBC_PROFILE", "default"),
+        help="SBC experiment profile: A=44.1k joint, B=48k joint, C=44.1k stereo",
+    )
     args = parser.parse_args()
     logging.basicConfig(
         level=getattr(logging, args.log_level.upper(), logging.INFO),
