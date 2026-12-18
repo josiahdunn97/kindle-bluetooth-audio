@@ -117,7 +117,7 @@ grep -q phase=active "$TMP/run/takeover.state"
 grep -q engine_script= "$TMP/run/takeover.state"
 grep -q btmanagerd=stopped "$TMP/jobs"
 grep -q acsbtfd=stopped "$TMP/jobs"
-grep -q bluetooth-gst-wrapper "$TMP/gst-launch"
+grep -q "$TMP/gst-wrapper $TMP/gst-launch" "$TMP/mounts"
 
 pid=$(sed -n 's/^engine_pid=//p' "$TMP/run/takeover.state")
 ln -s "/proc/$pid" "$TMP/proc/$pid"
@@ -136,7 +136,7 @@ cp -p "$TMP/gst-launch" "$TMP/gst-launch.original"
 printf '%s %s none rw,bind 0 0\n' "$TMP/gst-wrapper" "$TMP/gst-launch" >> "$TMP/mounts"
 sh "$TMP/recover.sh" recover >/dev/null
 grep -q original-gst-launch "$TMP/gst-launch"
-[ ! -e "$TMP/gst-launch.bta-orig" ]
+[ ! -e "$TMP/gst-launch.original" ]
 
 echo "PASS: missing backend is rejected before stock services are touched"
 echo "PASS: persistent recovery copy unmounts wrapper and preserves original GStreamer launcher"
