@@ -30,6 +30,12 @@ STATUS=$RUN_DIR/engine.status
 ENGINE_PID_FILE=$RUN_DIR/engine.pid
 RECOVERY_SCRIPT=${BTA_RECOVERY_SCRIPT:-/mnt/us/btaudio/recover.sh}
 ENGINE_SCRIPT=$BASE_DIR/bin/engine/main.py
+SBC_PROFILE_FILE=${BTA_SBC_PROFILE_FILE:-/mnt/us/btaudio/sbc-profile}
+SBC_PROFILE=${BTA_SBC_PROFILE:-}
+if [ -z "$SBC_PROFILE" ] && [ -r "$SBC_PROFILE_FILE" ]; then
+    SBC_PROFILE=$(tr -d '\r\n ' < "$SBC_PROFILE_FILE")
+fi
+SBC_PROFILE=${SBC_PROFILE:-default}
 WAIT_SECS=${BTA_WAIT_SECS:-35}
 
 say() {
@@ -323,7 +329,7 @@ do_start() {
 
     say "Launching isolated A2DP engine"
     "$ENGINE" --transport "file:$DEVICE" --ready-file "$READY" --status-file "$STATUS" \
-        >> "$LOG" 2>&1 &
+        --sbc-profile "$SBC_PROFILE" >> "$LOG" 2>&1 &
     engine_pid=$!
     printf '%s\n' "$engine_pid" > "$ENGINE_PID_FILE"
     if ! write_state starting "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"; then
