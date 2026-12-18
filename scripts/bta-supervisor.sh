@@ -451,7 +451,7 @@ do_recover() {
     fi
     restore_ok=1
     restore_gst "$gst_path" "$gst_backup" || restore_ok=0
-    restore_stock "$bt_was" "$acsbtfd"
+    restore_stock "$bt_was" "$acs_was"
     if [ "$restore_ok" = 1 ]; then
         rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
         say "Recovery completed"
