@@ -67,3 +67,25 @@ Do not treat a green CI build as proof of hardware functionality. Required devic
 
 The engine uses Bumble (Apache-2.0) and dynamically loads BlueZ libsbc (LGPL-2.0-or-later). License texts are in `engine/licenses/`; the ARM build bundles the libsbc corresponding source package and third-party notices. The engine does not copy GPL-3.0 Kindle HID Passthrough code.
 
+
+
+## AirPods SBC experiment profiles
+
+The isolated engine supports three controlled SBC profiles. The supervisor reads
+`/mnt/us/btaudio/sbc-profile` at each start (one line: `A`, `B`, `C`, or
+`default`). Alternatively, set `BTA_SBC_PROFILE` in the supervisor's environment.
+
+- `A`: 44.1 kHz, joint stereo, bitpool maximum 45.
+- `B`: 48 kHz, joint stereo, bitpool maximum 45.
+- `C`: 44.1 kHz, stereo (not joint stereo), bitpool maximum 45.
+
+All other SBC parameters retain the engine's existing preferences. The selected
+configuration is logged and included in the engine status JSON. A requested
+configuration is rejected rather than silently substituted if the peer does not
+advertise the required sample rate or channel mode. Bitpool is capped at 45 and
+at the peer's advertised maximum.
+
+To switch profiles on the Kindle, stop the plugin/takeover first, write the
+single letter to `/mnt/us/btaudio/sbc-profile`, and start it again. This only
+changes this standalone engine's A2DP connection; it does not alter Amazon's
+native VoiceView Bluetooth stream.
