@@ -19,7 +19,8 @@ GST_CMD=$(command -v gst-launch-1.0 2>/dev/null || :)
 GST_PATH=${BTA_GST_PATH:-$(readlink -f "$GST_CMD" 2>/dev/null || echo "$GST_CMD")}
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
-GST_BACKUP=${GST_PATH:+$GST_PATH.bta-orig}
+GST_BACKUP=${BTA_GST_BACKUP:-/mnt/us/btaudio/gst-launch-1.0.original}
+PROC_MOUNTS=${BTA_PROC_MOUNTS:-/proc/mounts}
 PROC_ROOT=${BTA_PROC_ROOT:-/proc}
 INITCTL=${BTA_INITCTL:-/sbin/initctl}
 LOCK_DIR=$RUN_DIR/supervisor.lock
@@ -152,19 +153,30 @@ stop_engine() {
     return 0
 }
 
+gst_is_mounted() {
+    target=$1
+    [ -r "$PROC_MOUNTS" ] || return 1
+    awk -v target="$target" '$2 == target { found=1 } END { exit !found }' "$PROC_MOUNTS"
+}
+
 restore_gst() {
     gst_path=$1
     gst_backup=$2
     [ -n "$gst_path" ] || return 0
-    if [ -f "$gst_backup" ]; then
-        say "Restoring original GStreamer launcher"
-        restore_tmp=$gst_path.bta-restore
-        cp -p "$gst_backup" "$restore_tmp" && mv "$restore_tmp" "$gst_path" || {
-            rm -f "$restore_tmp"
-            say "ERROR: failed to restore $gst_path from $gst_backup"
+    if gst_is_mounted "$gst_path"; then
+        say "Removing temporary GStreamer bind mount"
+        umount "$gst_path" || {
+            say "ERROR: failed to unmount GStreamer wrapper at $gst_path"
             return 1
         }
+    fi
+    if [ -f "$gst_backup" ]; then
+        if ! cmp -s "$gst_path" "$gst_backup"; then
+            say "ERROR: underlying GStreamer launcher differs from its verified backup; leaving backup in place"
+            return 1
+        fi
         rm -f "$gst_backup"
+        say "Original GStreamer launcher is visible and verified"
     else
         say "WARNING: no GStreamer backup found at $gst_backup"
     fi
@@ -173,16 +185,24 @@ restore_gst() {
 install_gst_wrapper() {
     gst_path=$1
     [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
-    wrapper_tmp=$gst_path.bta-new
-    rm -f "$wrapper_tmp"
-    cp "$GST_WRAPPER" "$wrapper_tmp" &&
-        chmod 755 "$wrapper_tmp" &&
-        mv "$wrapper_tmp" "$gst_path" || {
-            rm -f "$wrapper_tmp"
-            fail "could not atomically install GStreamer FIFO wrapper"
-            return 1
-        }
-    say "GStreamer mixersink now routes to the permanent PCM FIFO"
+    [ -f "$GST_BACKUP" ] && cmp -s "$gst_path" "$GST_BACKUP" || {
+        fail "original GStreamer launcher backup is missing or does not match $gst_path"
+        return 1
+    }
+    gst_is_mounted "$gst_path" && {
+        fail "GStreamer launcher is already a mount point"
+        return 1
+    }
+    mount --bind "$GST_WRAPPER" "$gst_path" || {
+        fail "could not bind-mount the GStreamer wrapper over $gst_path"
+        return 1
+    }
+    gst_is_mounted "$gst_path" || {
+        umount "$gst_path" 2>/dev/null || :
+        fail "GStreamer wrapper bind mount was not visible in $PROC_MOUNTS"
+        return 1
+    }
+    say "GStreamer mixersink now routes through a temporary bind mount; /usr remains unchanged"
 }
 
 restore_stock() {
@@ -248,7 +268,13 @@ preflight() {
     [ -x "$ENGINE" ] || { fail "Bluetooth engine missing: $ENGINE"; return 1; }
     [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
     [ -n "$GST_PATH" ] && [ -x "$GST_PATH" ] || { fail "gst-launch-1.0 executable not found"; return 1; }
-    [ -w "$(dirname "$GST_PATH")" ] || { fail "GStreamer launcher directory is not writable"; return 1; }
+    command -v mount >/dev/null 2>&1 && command -v umount >/dev/null 2>&1 || {
+        fail "mount and umount commands are required for the temporary GStreamer bind mount"
+        return 1
+    }
+    backup_dir=$(dirname "$GST_BACKUP")
+    mkdir -p "$backup_dir" 2>/dev/null || { fail "cannot create writable GStreamer backup directory: $backup_dir"; return 1; }
+    [ -w "$backup_dir" ] || { fail "GStreamer backup directory is not writable: $backup_dir"; return 1; }
     [ -n "$GST_BACKUP" ] && [ ! -e "$GST_BACKUP" ] || { fail "stale GStreamer backup exists; run emergency recovery first"; return 1; }
     "$ENGINE" --preflight >> "$LOG" 2>&1 || {
         fail "Bluetooth engine preflight failed; stock services left untouched"
@@ -285,9 +311,9 @@ do_start() {
         fail "could not persist rollback state"
         return 1
     }
-    cp -p "$GST_PATH" "$GST_BACKUP" || {
-        rm -f "$STATE"
-        fail "could not back up $GST_PATH"
+    cp -p "$GST_PATH" "$GST_BACKUP" && cmp -s "$GST_PATH" "$GST_BACKUP" || {
+        rm -f "$GST_BACKUP" "$STATE"
+        fail "could not create and verify writable backup of $GST_PATH at $GST_BACKUP"
         return 1
     }
 
@@ -401,7 +427,7 @@ do_recover() {
     # recorded PID and original service state.
     acquire_lock || return 1
     if [ ! -f "$STATE" ]; then
-        if [ -f "$GST_BACKUP" ] && [ -n "$GST_PATH" ]; then
+        if [ -n "$GST_PATH" ] && { [ -f "$GST_BACKUP" ] || gst_is_mounted "$GST_PATH"; }; then
             restore_gst "$GST_PATH" "$GST_BACKUP" || return 1
             say "Recovered orphaned GStreamer launcher backup"
         else
