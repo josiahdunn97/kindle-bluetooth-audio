@@ -359,10 +359,11 @@ class AudioEngine:
 
                 negotiated = negotiate_sbc(sink.capabilities, self.sbc_profile)
                 mode_names = {0: "MONO", 1: "DUAL_CHANNEL", 2: "STEREO", 3: "JOINT_STEREO"}
+                mode_name = mode_names[negotiated.libsbc_values()["mode"]]
                 LOG.info(
                     "SBC profile=%s selected: rate=%d Hz mode=%s bitpool=%d..%d blocks=%d subbands=%d",
                     self.sbc_profile, negotiated.sample_rate,
-                    mode_names.get(negotiated.channel_mode, str(negotiated.channel_mode)),
+                    mode_name,
                     negotiated.minimum_bitpool, negotiated.maximum_bitpool,
                     negotiated.blocks, negotiated.subbands,
                 )
@@ -397,7 +398,7 @@ class AudioEngine:
                     device=address, sample_rate=negotiated.sample_rate,
                     channels=negotiated.channels, codec="SBC",
                     sbc_profile=self.sbc_profile,
-                    channel_mode=mode_names.get(negotiated.channel_mode, str(negotiated.channel_mode)),
+                    channel_mode=mode_name,
                     bitpool=negotiated.maximum_bitpool,
                     error=None,
                 )
