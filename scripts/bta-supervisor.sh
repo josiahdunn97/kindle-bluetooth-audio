@@ -457,6 +457,8 @@ do_stop() {
     pid=$(read_state engine_pid)
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
+    [ -n "$gst_path" ] || gst_path=$GST_PATH
+    [ -n "$gst_backup" ] || gst_backup=$GST_BACKUP
     stop_engine "$pid" || {
         fail "engine could not be safely stopped; leaving takeover state intact and not starting native services"
         return 1
@@ -492,6 +494,8 @@ do_recover() {
     pid=$(read_state engine_pid)
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
+    [ -n "$gst_path" ] || gst_path=$GST_PATH
+    [ -n "$gst_backup" ] || gst_backup=$GST_BACKUP
     if [ -n "$pid" ]; then
         stop_engine "$pid" || {
             fail "engine PID could not be safely stopped; refusing to start native services beside it"
