@@ -36,6 +36,30 @@ class NegotiationTests(unittest.TestCase):
         self.assertEqual(int(selected.sampling_frequency), int(SbcMediaCodecInformation.SamplingFrequency.SF_44100))
         self.assertEqual(int(selected.channel_mode), int(SbcMediaCodecInformation.ChannelMode.JOINT_STEREO))
 
+    def test_sbc_experiment_profiles(self):
+        info = SbcMediaCodecInformation
+        expected = {
+            "A": (44100, info.ChannelMode.JOINT_STEREO),
+            "B": (48000, info.ChannelMode.JOINT_STEREO),
+            "C": (44100, info.ChannelMode.STEREO),
+        }
+        for name, (rate, mode) in expected.items():
+            with self.subTest(profile=name):
+                config = negotiate_sbc(peer_caps(), name)
+                self.assertEqual(config.sample_rate, rate)
+                self.assertEqual(config.channel_mode, int(mode))
+                self.assertEqual(config.maximum_bitpool, 45)
+
+    def test_profile_rejects_unadvertised_mode(self):
+        info = SbcMediaCodecInformation
+        codec = info(info.SamplingFrequency.SF_44100,
+                     info.ChannelMode.JOINT_STEREO, info.BlockLength.BL_16,
+                     info.Subbands.S_8, info.AllocationMethod.LOUDNESS, 12, 53)
+        caps = [MediaCodecCapabilities(media_type=0, media_codec_type=0,
+                                       media_codec_information=codec)]
+        with self.assertRaisesRegex(ValueError, "not advertised"):
+            negotiate_sbc(caps, "B")
+
     def test_local_capabilities_are_valid_sbc(self):
         caps = make_local_sbc_capabilities()
         self.assertEqual(caps.service_category, AVDTP_MEDIA_CODEC_SERVICE_CATEGORY)
