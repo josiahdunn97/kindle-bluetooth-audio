@@ -240,6 +240,14 @@ restore_stock() {
 }
 
 restore_native_stack() {
+    # If both stock jobs are down, a remaining /dev/stpbt holder is an
+    # untracked engine/owner. Do not create a controller ownership conflict.
+    if ! job_running btmanagerd && ! job_running acsbtfd; then
+        if holders_of_device; then
+            say "ERROR: controller has an untracked owner; refusing to start native Bluetooth services"
+            return 1
+        fi
+    fi
     # Respect the dependency: acsbtfd must not be started unless btmanagerd
     # has reached start/running. Explicit restore still forces both services.
     if ! job_running btmanagerd; then
