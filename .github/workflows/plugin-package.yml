@@ -117,10 +117,10 @@ jobs:
           zip -r ../dist/bluetoothaudio-koplugin-experimental-v0.6.zip bluetoothaudio.koplugin
           cd ..
           unzip -t dist/bluetoothaudio-koplugin-experimental-v0.6.zip
-          sha256sum dist/bluetoothaudio-koplugin-experimental-v0.5.zip
+          sha256sum dist/bluetoothaudio-koplugin-experimental-v0.6.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: bluetoothaudio-koplugin-experimental-v0.5
-          path: dist/bluetoothaudio-koplugin-experimental-v0.5.zip
+          name: bluetoothaudio-koplugin-experimental-v0.6
+          path: dist/bluetoothaudio-koplugin-experimental-v0.6.zip
           if-no-files-found: error
           retention-days: 30
