@@ -229,6 +229,29 @@ restore_stock() {
     fi
 }
 
+restore_native_stack() {
+    # Explicit Restore/Emergency Recovery means return to Kindle-native
+    # Bluetooth even if takeover.state was lost. Start dependency first.
+    failed=0
+    for service in btmanagerd acsbtfd; do
+        if job_running "$service"; then
+            say "$service is already running"
+            continue
+        fi
+        say "Starting native Bluetooth service: $service"
+        if ! job_start "$service"; then
+            say "ERROR: initctl could not start $service"
+            failed=1
+            continue
+        fi
+        if ! wait_job_running "$service"; then
+            say "ERROR: $service did not reach start/running"
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
 holders_of_device() {
     found=0
     for fd in "$PROC_ROOT"/*/fd/*; do
@@ -429,16 +452,17 @@ do_stop() {
 }
 
 do_recover() {
-    # Recovery does not require the engine binary or plugin. It uses only the
-    # recorded PID and original service state.
+    # Emergency recovery is stronger than normal stop: ensure native stack.
     acquire_lock || return 1
     if [ ! -f "$STATE" ]; then
         if [ -n "$GST_PATH" ] && { [ -f "$GST_BACKUP" ] || gst_is_mounted "$GST_PATH"; }; then
             restore_gst "$GST_PATH" "$GST_BACKUP" || return 1
             say "Recovered orphaned GStreamer launcher backup"
         else
-            say "No takeover state recorded; nothing to recover"
+            say "No takeover state recorded; checking native Bluetooth services"
         fi
+        restore_native_stack || return 1
+        say "Native Bluetooth stack is running"
         return 0
     fi
     bt_was=$(read_state btmanagerd)
@@ -451,14 +475,42 @@ do_recover() {
     fi
     restore_ok=1
     restore_gst "$gst_path" "$gst_backup" || restore_ok=0
-    restore_stock "$bt_was" "$acs_was"
+    restore_native_stack || restore_ok=0
     if [ "$restore_ok" = 1 ]; then
         rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
-        say "Recovery completed"
+        say "Recovery completed; native Bluetooth stack is running"
     else
-        say "ERROR: recovery state retained because the GStreamer bind mount could not be safely removed"
+        say "ERROR: recovery incomplete; state retained for another attempt"
         return 1
     fi
+}
+
+do_restore() {
+    # Explicit Restore always brings back the Kindle-native stack, even when
+    # a previous crash removed or corrupted takeover.state.
+    acquire_lock || return 1
+    if [ -f "$STATE" ]; then
+        pid=$(read_state engine_pid)
+        gst_path=$(read_state gst_path)
+        gst_backup=$(read_state gst_backup)
+        if [ -n "$pid" ]; then
+            stop_engine "$pid" || {
+                fail "could not safely stop the recorded engine; native services not started"
+                return 1
+            }
+        fi
+    else
+        gst_path=$GST_PATH
+        gst_backup=$GST_BACKUP
+        say "No takeover state file; performing best-effort native-stack restore"
+    fi
+    restore_gst "$gst_path" "$gst_backup" || return 1
+    restore_native_stack || {
+        fail "one or more native Bluetooth services failed to start"
+        return 1
+    }
+    rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
+    say "Restore complete: btmanagerd and acsbtfd are running"
 }
 
 do_status() {
@@ -479,10 +531,11 @@ case "${1:-status}" in
     preflight) preflight ;;
     start) do_start ;;
     stop) do_stop ;;
+    restore) do_restore ;;
     recover) do_recover ;;
     status) do_status ;;
     *)
-        echo "usage: $0 {status|preflight|start|stop|recover}" >&2
+        echo "usage: $0 {status|preflight|start|stop|restore|recover}" >&2
         exit 2
         ;;
 esac
