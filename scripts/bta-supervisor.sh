@@ -230,26 +230,35 @@ restore_stock() {
 }
 
 restore_native_stack() {
-    # Explicit Restore/Emergency Recovery means return to Kindle-native
-    # Bluetooth even if takeover.state was lost. Start dependency first.
-    failed=0
-    for service in btmanagerd acsbtfd; do
-        if job_running "$service"; then
-            say "$service is already running"
-            continue
-        fi
-        say "Starting native Bluetooth service: $service"
-        if ! job_start "$service"; then
-            say "ERROR: initctl could not start $service"
-            failed=1
-            continue
-        fi
-        if ! wait_job_running "$service"; then
-            say "ERROR: $service did not reach start/running"
-            failed=1
-        fi
-    done
-    return "$failed"
+    # Respect the dependency: acsbtfd must not be started unless btmanagerd
+    # has reached start/running. Explicit restore still forces both services.
+    if ! job_running btmanagerd; then
+        say "Starting native Bluetooth service: btmanagerd"
+        job_start btmanagerd || {
+            say "ERROR: initctl could not start btmanagerd"
+            return 1
+        }
+        wait_job_running btmanagerd || {
+            say "ERROR: btmanagerd did not reach start/running"
+            return 1
+        }
+    else
+        say "btmanagerd is already running"
+    fi
+    if ! job_running acsbtfd; then
+        say "Starting native Bluetooth service: acsbtfd"
+        job_start acsbtfd || {
+            say "ERROR: initctl could not start acsbtfd"
+            return 1
+        }
+        wait_job_running acsbtfd || {
+            say "ERROR: acsbtfd did not reach start/running"
+            return 1
+        }
+    else
+        say "acsbtfd is already running"
+    fi
+    return 0
 }
 
 holders_of_device() {
@@ -471,7 +480,10 @@ do_recover() {
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
     if [ -n "$pid" ]; then
-        stop_engine "$pid" || say "WARNING: engine PID could not be safely stopped"
+        stop_engine "$pid" || {
+            fail "engine PID could not be safely stopped; refusing to start native services beside it"
+            return 1
+        }
     fi
     restore_ok=1
     restore_gst "$gst_path" "$gst_backup" || restore_ok=0
