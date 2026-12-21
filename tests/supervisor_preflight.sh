@@ -131,6 +131,19 @@ grep -q original-gst-launch "$TMP/gst-launch"
 [ ! -s "$TMP/mounts" ]
 [ ! -e "$TMP/run/takeover.state" ]
 
+# Explicit restore must start the native stack even after takeover.state has
+# been removed (the exact failure mode of a partial/crashed takeover).
+printf 'btmanagerd=stopped\\nacsbtfd=stopped\\n' > "$TMP/jobs"
+sh "$TMP/recover.sh" restore >/dev/null
+grep -q btmanagerd=running "$TMP/jobs"
+grep -q acsbtfd=running "$TMP/jobs"
+
+# Emergency recovery without takeover.state must also restore both jobs.
+printf 'btmanagerd=stopped\\nacsbtfd=stopped\\n' > "$TMP/jobs"
+sh "$TMP/recover.sh" recover >/dev/null
+grep -q btmanagerd=running "$TMP/jobs"
+grep -q acsbtfd=running "$TMP/jobs"
+
 # Recovery also repairs a backup left behind if state metadata was lost.
 cp -p "$TMP/gst-launch" "$TMP/gst-launch.original"
 printf '%s %s none rw,bind 0 0\n' "$TMP/gst-wrapper" "$TMP/gst-launch" >> "$TMP/mounts"
@@ -140,3 +153,4 @@ grep -q original-gst-launch "$TMP/gst-launch"
 
 echo "PASS: missing backend is rejected before stock services are touched"
 echo "PASS: persistent recovery copy unmounts wrapper and preserves original GStreamer launcher"
+echo "PASS: explicit restore and state-less emergency recovery restart both native Bluetooth jobs"
