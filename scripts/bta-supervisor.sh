@@ -143,7 +143,17 @@ stop_engine() {
     done
     if kill -0 "$pid" 2>/dev/null; then
         if engine_is_ours "$pid"; then
+            say "Engine did not exit after TERM; sending KILL to recorded engine PID $pid"
             kill -KILL "$pid" 2>/dev/null || :
+            n=0
+            while [ "$n" -lt 3 ] && kill -0 "$pid" 2>/dev/null; do
+                sleep 1
+                n=$((n + 1))
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                say "ERROR: recorded engine PID $pid is still alive after KILL"
+                return 1
+            fi
         else
             say "PID $pid changed identity during shutdown; not signalling again"
             return 1
@@ -447,7 +457,10 @@ do_stop() {
     pid=$(read_state engine_pid)
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
-    stop_engine "$pid" || say "WARNING: engine could not be safely stopped; restoring stock route anyway"
+    stop_engine "$pid" || {
+        fail "engine could not be safely stopped; leaving takeover state intact and not starting native services"
+        return 1
+    }
     restore_ok=1
     restore_gst "$gst_path" "$gst_backup" || restore_ok=0
     restore_stock "$bt_was" "$acs_was"
