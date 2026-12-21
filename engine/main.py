@@ -371,6 +371,25 @@ class AudioEngine:
             "rtp_packets_written": 0, "rtp_bytes_written": 0,
             "rtp_last_packet_time": None, "pump_starts": 0,
         }
+        # Host-to-controller diagnostics. These are counters only; they do not
+        # alter packet contents, queue limits, flow control, or transport timing.
+        self._hci_acl_queue = None
+        self._hci_transport_sink = None
+        self._hci_diag = {
+            "hci_acl_send_attempts": 0,
+            "hci_acl_send_returns": 0,
+            "hci_acl_send_errors": 0,
+            "hci_acl_completion_events": 0,
+            "hci_acl_packets_completed_reported": 0,
+            "hci_transport_write_attempts": 0,
+            "hci_transport_write_returns": 0,
+            "hci_transport_write_errors": 0,
+            "hci_transport_bytes_submitted": 0,
+            "hci_transport_acl_write_calls": 0,
+            "hci_transport_acl_bytes_submitted": 0,
+            "hci_transport_last_write_time": None,
+            "hci_transport_last_error": None,
+        }
         self.rtp_packets_generated = 0
         self.pcm = FifoPcmReader(fifo)
         self.api = None
@@ -393,8 +412,113 @@ class AudioEngine:
         self.media_ready = asyncio.Event()
         self._heartbeat_task = None
 
+    def _hci_diagnostic_status(self):
+        result = dict(self._hci_diag)
+        queue = self._hci_acl_queue
+        if queue is not None:
+            result.update({
+                "hci_acl_queue_queued": int(queue.queued),
+                "hci_acl_queue_completed_total": int(queue.completed),
+                "hci_acl_queue_pending": int(queue.pending),
+                "hci_acl_queue_in_flight": int(queue._in_flight),
+                "hci_acl_queue_waiting": len(queue._packets),
+            })
+        else:
+            result.update({
+                "hci_acl_queue_queued": 0,
+                "hci_acl_queue_completed_total": 0,
+                "hci_acl_queue_pending": 0,
+                "hci_acl_queue_in_flight": 0,
+                "hci_acl_queue_waiting": 0,
+            })
+
+        sink = self._hci_transport_sink
+        transport = getattr(sink, "transport", None)
+        try:
+            result["hci_transport_write_buffer_bytes"] = (
+                int(transport.get_write_buffer_size()) if transport is not None else None
+            )
+        except (AttributeError, OSError, RuntimeError):
+            result["hci_transport_write_buffer_bytes"] = None
+        return result
+
+    def _install_hci_diagnostics(self):
+        """Observe ACL queue completions and writes to the STP byte-stream sink."""
+        host = getattr(self.device, "host", None)
+        queue = getattr(host, "acl_packet_queue", None)
+        sink = getattr(self.transport, "sink", None)
+        if host is None or queue is None or sink is None:
+            LOG.warning(
+                "HCI diagnostics unavailable (host=%s ACL queue=%s sink=%s)",
+                host is not None, queue is not None, sink is not None,
+            )
+            return
+
+        self._hci_acl_queue = queue
+        self._hci_transport_sink = sink
+        diag = self._hci_diag
+
+        # DataPacketQueue._send is the callback installed by Host during
+        # initialization. Wrap that exact callback so we observe the actual
+        # ACL queue drain without replacing Host's HCI implementation.
+        original_send = queue._send
+
+        def counted_acl_send(packet):
+            diag["hci_acl_send_attempts"] += 1
+            try:
+                result = original_send(packet)
+            except Exception:
+                diag["hci_acl_send_errors"] += 1
+                raise
+            diag["hci_acl_send_returns"] += 1
+            return result
+
+        queue._send = counted_acl_send
+
+        # The Host calls this when the controller reports Number Of Completed
+        # Packets. Keep this separate from queue.completed, which can also
+        # increase during local connection flushes.
+        original_completed = queue.on_packets_completed
+
+        def counted_acl_completion(packet_count, connection_handle):
+            result = original_completed(packet_count, connection_handle)
+            diag["hci_acl_completion_events"] += 1
+            diag["hci_acl_packets_completed_reported"] += int(packet_count)
+            return result
+
+        queue.on_packets_completed = counted_acl_completion
+
+        # StreamPacketSink.write() delegates to asyncio WriteTransport.write().
+        # A successful return means accepted by that software transport, not
+        # acknowledged by the controller or delivered over the air.
+        original_transport_write = sink.on_packet
+
+        def counted_transport_write(packet):
+            data = bytes(packet)
+            diag["hci_transport_write_attempts"] += 1
+            diag["hci_transport_bytes_submitted"] += len(data)
+            if data and data[0] == 0x02:  # HCI ACL Data packet indicator
+                diag["hci_transport_acl_write_calls"] += 1
+                diag["hci_transport_acl_bytes_submitted"] += len(data)
+            try:
+                result = original_transport_write(packet)
+            except Exception as error:
+                diag["hci_transport_write_errors"] += 1
+                diag["hci_transport_last_error"] = repr(error)
+                raise
+            diag["hci_transport_write_returns"] += 1
+            diag["hci_transport_last_write_time"] = time.time()
+            return result
+
+        sink.on_packet = counted_transport_write
+        LOG.info(
+            "HCI diagnostics installed: ACL queue and STP transport sink observed"
+        )
+        self.publish_status()
+
     def publish_status(self):
         self.status.update(self.pcm.stats())
+        self.status.update(self._hci_diagnostic_status())
         self.status.update({
             "rtp_packets_generated": self.rtp_packets_generated,
             "rtp_packets_written": self._media_counters["rtp_packets_written"],
@@ -449,6 +573,9 @@ class AudioEngine:
         )
         # Device.power_on() performs the HCI reset itself; do not reset twice.
         await asyncio.wait_for(self.device.power_on(), timeout=25)
+        # power_on() initializes Host.acl_packet_queue and installs its send
+        # callback, so diagnostics must be attached after controller startup.
+        self._install_hci_diagnostics()
         await self.device.set_connectable(True)
         await self.device.set_discoverable(True)
         self.pcm.start()
