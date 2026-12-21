@@ -114,9 +114,9 @@ jobs:
           cp scripts/bta-supervisor.sh koreader-plugin/bluetoothaudio.koplugin/bin/bta-supervisor.sh
           cp -a engine-bundle/. koreader-plugin/bluetoothaudio.koplugin/bin/
           cd koreader-plugin
-          zip -r ../dist/bluetoothaudio-koplugin-experimental-v0.5.zip bluetoothaudio.koplugin
+          zip -r ../dist/bluetoothaudio-koplugin-experimental-v0.6.zip bluetoothaudio.koplugin
           cd ..
-          unzip -t dist/bluetoothaudio-koplugin-experimental-v0.5.zip
+          unzip -t dist/bluetoothaudio-koplugin-experimental-v0.6.zip
           sha256sum dist/bluetoothaudio-koplugin-experimental-v0.5.zip
       - uses: actions/upload-artifact@v4
         with:
