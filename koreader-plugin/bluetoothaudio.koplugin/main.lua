@@ -56,7 +56,7 @@ local function run_async(command, timeout, callback)
         "' '" .. done_path .. "' && (" .. command .. " > '" .. output_path ..
         "' 2>&1; rc=$?; echo $rc > '" .. done_path .. "') >/dev/null 2>&1 &"
     local launched = os.execute(launch)
-    if launched == nil or launched == false then
+    if not launched or (type(launched) == "number" and launched ~= 0) then
         callback("Could not launch Bluetooth control command.")
         return
     end
