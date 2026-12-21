@@ -133,13 +133,13 @@ grep -q original-gst-launch "$TMP/gst-launch"
 
 # Explicit restore must start the native stack even after takeover.state has
 # been removed (the exact failure mode of a partial/crashed takeover).
-printf 'btmanagerd=stopped\\nacsbtfd=stopped\\n' > "$TMP/jobs"
+printf 'btmanagerd=stopped\nacsbtfd=stopped\n' > "$TMP/jobs"
 sh "$TMP/recover.sh" restore >/dev/null
 grep -q btmanagerd=running "$TMP/jobs"
 grep -q acsbtfd=running "$TMP/jobs"
 
 # Emergency recovery without takeover.state must also restore both jobs.
-printf 'btmanagerd=stopped\\nacsbtfd=stopped\\n' > "$TMP/jobs"
+printf 'btmanagerd=stopped\nacsbtfd=stopped\n' > "$TMP/jobs"
 sh "$TMP/recover.sh" recover >/dev/null
 grep -q btmanagerd=running "$TMP/jobs"
 grep -q acsbtfd=running "$TMP/jobs"
