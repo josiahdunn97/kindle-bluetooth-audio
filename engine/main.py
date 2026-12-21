@@ -753,10 +753,11 @@ class AudioEngine:
     async def _heartbeat(self):
         while True:
             await asyncio.sleep(2)
+            # Refresh live FIFO/RTP counters, not merely the status-file mtime.
             try:
-                os.utime(self.status_file, None)
-            except OSError:
                 self.publish_status()
+            except OSError as error:
+                LOG.warning("Could not refresh engine status: %s", error)
 
     async def close(self):
         # Make the GStreamer wrapper fall back before closing the FIFO reader.
