@@ -1,9 +1,10 @@
 # Kindle Bluetooth Audio for KOReader
 
-An experimental, standalone Bluetooth audio stack for jailbroken Kindle Colorsoft devices. The project is intended to route KOReader audio to Classic Bluetooth A2DP headphones and speakers without modifying KOReader or ZenOS core files.
+An experimental, standalone Bluetooth audio stack for jailbroken Kindle devices with ARMv7 (Any kindles after 2021 in theory should work). The project is intended to route KOReader audio to Classic Bluetooth A2DP headphones and speakers without modifying KOReader or ZenOS core files. 
 
-## Development status: v0.6 media resilience and native-stack recovery
-> **Status: experimental development build — hardware playback is not yet verified.** The project has working pieces of the engine, plugin, supervisor, and audio-routing path, but a successful end-to-end A2DP session with audible output has not been demonstrated. Do not install it on a device you cannot recover.
+If anything here is useful to any projects regarding fixing Kindle Bluetooth playback through foreign applications, let me know and feel free to use anything in this repository.  
+
+> **Status: experimental development build — hardware playback is verified with some devices but is inconsistent.** The project has working pieces of the engine, plugin, supervisor, and audio-routing path. Do not install it on a device you cannot recover.
 
 ## Current development snapshot
 
@@ -44,9 +45,9 @@ The KOReader plugin provides device scanning and connection controls, status rep
 
 ### What is not yet verified
 
-The remaining blocker is reliable media transport and audible playback on actual hardware. Current development tests have exercised SBC frame encoding and parts of RTP packet construction, but those checks do **not** prove that A2DP media packets are being transmitted over the Kindle's Bluetooth controller or accepted by the headset.
+The remaining blocker is reliable media transport and audible playback on actual hardware. Current development tests have exercised SBC frame encoding and parts of RTP packet construction, but those checks do **not** prove that A2DP media packets are being transmitted over the Kindle's Bluetooth controller or accepted by the headset. Although some checks still need to be made, speakers seem to work while the testing done with Airpods 4 have been failures. The conclusion is that the airpods and kindle aren't communincating properly.
 
-In particular, the following are still hardware-validation items:
+The following are hardware-validation items:
 
 - Stable MediaTek HCI initialization and controller ownership through `/dev/stpbt`.
 - Reliable Classic inquiry, pairing, bonding, and reconnection.
@@ -54,8 +55,6 @@ In particular, the following are still hardware-validation items:
 - RTP packet pump startup and nonzero packet transmission during playback.
 - Sustained audible output without underruns, overruns, or pipeline deadlocks.
 - Clean stop, crash recovery, and reboot recovery.
-
-The current AirPods 4 investigation has reached successful portions of the connection/AVDTP/SBC path, but tone-test playback has not produced confirmed audible output. A valid SBC frame or an AVDTP media-channel-ready log line must not be reported as proof of working audio. The Soundcore 2 is retained as a comparison device, not a claim of current end-to-end compatibility.
 
 ## Architecture
 
@@ -126,18 +125,17 @@ The KOReader AppImage is not executed natively in the current build environment.
 GitHub Actions builds an ARMv7 hard-float standalone Python 3.11/Bumble engine, compiles the static GStreamer wrapper, tests Lua plugin callbacks, tests SBC negotiation and libsbc encoding, tests FIFO drain/back-pressure and resumable media-pump behavior, tests GStreamer wrapper fallback/routing, verifies state-less native-stack restore/recovery, and packages the KOReader plugin.
 ## Device test checklist
 
-A release should not be called working until all of the following have been reproduced on a physical device:
+Implementations needed to finish the plugin:
 
 - [ ] Supervisor preflight succeeds on a clean boot.
-- [ ] Stock Bluetooth services are stopped in the correct order and controller ownership is verified.
-- [ ] Bumble initializes the MediaTek controller reliably.
-- [ ] Classic scan finds nearby devices.
+- [X] Stock Bluetooth services are stopped in the correct order and controller ownership is verified.
 - [ ] Pairing/bonding and reconnect work across Kindle reboots.
 - [ ] The headset accepts the negotiated AVDTP/SBC configuration.
 - [ ] Starting KOReader audio causes the RTP pump to run and packet counters to increase.
 - [ ] Audio is audible and sustained on AirPods 4.
-- [ ] Audio is audible and sustained on Soundcore 2.
+- [X] Audio is audible and sustained on Soundcore 2.
 - [ ] Stop, engine failure, restore, and Kindle reboot all return the device to a usable stock state.
+- [ ] Reliable and clean UI that interfaces with localhost API calls.
 
 ## Third-party components and licensing
 
