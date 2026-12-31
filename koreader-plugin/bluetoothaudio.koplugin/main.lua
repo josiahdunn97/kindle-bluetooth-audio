@@ -52,27 +52,41 @@ local function run_async(command, timeout, callback)
     local prefix = "/mnt/us/btaudio/run/koplugin-api-" .. tostring(api_request_id)
     local output_path = prefix .. ".out"
     local done_path = prefix .. ".done"
-    local launch = "mkdir -p /mnt/us/btaudio/run; rm -f '" .. output_path ..
-        "' '" .. done_path .. "'; (" .. command .. " > '" .. output_path ..
-        "' 2>&1; echo $? > '" .. done_path .. "') >/dev/null 2>&1 &"
-    os.execute(launch)
+    local launch = "mkdir -p /mnt/us/btaudio/run && rm -f '" .. output_path ..
+        "' '" .. done_path .. "' && (" .. command .. " > '" .. output_path ..
+        "' 2>&1; rc=$?; echo $rc > '" .. done_path .. "') >/dev/null 2>&1 &"
+    local launched = os.execute(launch)
+    if not launched or (type(launched) == "number" and launched ~= 0) then
+        callback("Could not launch Bluetooth control command.")
+        return
+    end
 
     local attempts = 0
+    local finished = false
     local function poll()
+        if finished then return end
         local done = io.open(done_path, "r")
         if done then
+            local exit_status = tonumber(done:read("*a") or "")
             done:close()
             local output_file = io.open(output_path, "r")
             local output = output_file and output_file:read("*a") or "No response."
             if output_file then output_file:close() end
             os.remove(output_path)
             os.remove(done_path)
+            finished = true
+            if exit_status ~= 0 then
+                output = output .. "\\nCommand failed (exit " ..
+                    tostring(exit_status or "unknown") .. ")."
+            end
             callback(output)
             return
         end
         attempts = attempts + 1
-        if attempts > timeout + 5 then
-            callback("Bluetooth control request timed out.")
+        if attempts > timeout + 15 then
+            finished = true
+            callback("Bluetooth control request timed out. The operation may " ..
+                "still be running; check Bluetooth Audio: Status before retrying.")
             return
         end
         UIManager:scheduleIn(1, poll)
@@ -205,7 +219,7 @@ function BluetoothAudio:addToMainMenu(menu_items)
         sorting_hint = "tools",
         callback = function()
             self:_show(_("Restore Kindle Bluetooth"), _("Stopping the engine and restoring Kindle services…"))
-            run_supervisor_async("stop", 30, function(output)
+            run_supervisor_async("restore", 45, function(output)
                 self:_show(_("Restore Kindle Bluetooth"), output)
             end)
         end,

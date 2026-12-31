@@ -8,6 +8,17 @@ If anything here is useful to any projects regarding fixing Kindle Bluetooth pla
 
 ## Current development snapshot
 
+- KOReader menu controls for status, Classic scan, connect, disconnect, takeover, restore, and emergency recovery.
+- Bumble-based Classic Bluetooth controller process, isolated from KOReader's LuaJIT.
+- Persistent pairing-key store and Classic authentication.
+- AVDTP remote sink discovery and SBC capability intersection.
+- libsbc encoder configured from the selected SBC parameters.
+- RTP/SBC packetization bounded by the peer MTU.
+- PCM FIFO reader that drains while disconnected, applies back-pressure while streaming, and supplies paced silence during producer gaps.
+- Resumable AVDTP media pump that creates a fresh packet generator after SUSPEND/START and preserves RTP sequence/timestamp state.
+- Explicit native-stack restore and state-less emergency recovery that verify `btmanagerd` and `acsbtfd` return to `start/running`.
+- GStreamer 1.0 wrapper that replaces only terminal `mixersink` pipelines with S16LE 44.1 kHz stereo FIFO output. It falls back to the original launcher unless the engine PID, ready marker, and heartbeat are healthy.
+- Transactional supervisor that backs up/restores the original GStreamer launcher and original Upstart Bluetooth service state.
 The active development target is:
 
 - Kindle Colorsoft (2025 / first-generation Colorsoft)
@@ -80,6 +91,12 @@ This project temporarily takes ownership of the Kindle Bluetooth controller and 
 
 No ZenOS or KOReader core files are intended to be patched. Native VoiceView output, HID/UHID, and AVRCP media-button controls are outside the project's current scope.
 
+1. The plugin asks the supervisor to preflight the ARM engine, GStreamer wrapper, controller node, and libsbc.
+2. The supervisor records whether `acsbtfd` and `btmanagerd` were running.
+3. It stops `acsbtfd` before `btmanagerd`, then verifies that no process still owns `/dev/stpbt`.
+4. The isolated engine opens the controller, resets/powers it through Bumble, starts the local control API, opens the PCM FIFO, and publishes a ready marker only after initialization.
+5. The supervisor copies the original `gst-launch-1.0` executable to `/mnt/us/btaudio/gst-launch-1.0.original`, verifies the copy, and temporarily bind-mounts the wrapper over the system path. This does not write to the read-only `/usr` filesystem. The wrapper executes the saved original binary for normal pipelines and redirects terminal `mixersink` pipelines to the PCM FIFO only while the engine is healthy. Stop/recovery unmounts the wrapper and verifies the untouched system binary against the backup.
+6. Normal Stop restores the prior service state. The explicit Restore Kindle action and Emergency Recovery are stronger: they restore the original GStreamer route and ensure both `btmanagerd` and `acsbtfd` are running, even if the takeover-state file was lost.
 ## Build and automated checks
 
 The build pipeline targets an ARMv7 hard-float standalone Python 3.11 runtime with Bumble and its dependencies. Automated checks cover components such as:
@@ -91,10 +108,21 @@ The build pipeline targets an ARMv7 hard-float standalone Python 3.11 runtime wi
 - Supervisor preflight and rollback behavior.
 - Packaging of the KOReader plugin and standalone engine.
 
+- No FFI or native library is loaded inside KOReader.
+- The controller is owned by a separate process.
+- No unknown process is killed to obtain controller ownership.
+- No write to `/dev/stpbt` occurs before the stock service ownership check.
+- The supervisor does not stop stock Bluetooth services unless engine preflight succeeds.
+- GStreamer is backed up before replacement and restored by normal stop and emergency recovery.
+- The GStreamer wrapper falls back to the saved original binary if the engine is missing, dead, or has a stale heartbeat. The wrapper is activated with a temporary bind mount; `/usr/bin/gst-launch-1.0` is never overwritten.
+- No ZenOS or KOReader core files are patched.
+- No HID/UHID or AVRCP dependency; headset media-button controls are out of scope.
+- Native VoiceView is out of scope.
 A green CI run means that the tested build and component-level checks passed. It does **not** establish that the Kindle's MediaTek controller initializes correctly or that a headset receives audible A2DP audio.
 
 The KOReader AppImage is not executed natively in the current build environment. KOReader compatibility checks against the `v2026.07.1` source are useful, but are not a substitute for testing the packaged plugin on a Colorsoft.
 
+GitHub Actions builds an ARMv7 hard-float standalone Python 3.11/Bumble engine, compiles the static GStreamer wrapper, tests Lua plugin callbacks, tests SBC negotiation and libsbc encoding, tests FIFO drain/back-pressure and resumable media-pump behavior, tests GStreamer wrapper fallback/routing, verifies state-less native-stack restore/recovery, and packages the KOReader plugin.
 ## Device test checklist
 
 Implementations needed to finish the plugin:
@@ -114,4 +142,26 @@ Implementations needed to finish the plugin:
 - [Bumble](https://github.com/google/bumble) — Apache License 2.0.
 - BlueZ `libsbc` — LGPL-2.0-or-later.
 
+
+
+## AirPods SBC experiment profiles
+
+The isolated engine supports three controlled SBC profiles. The supervisor reads
+`/mnt/us/btaudio/sbc-profile` at each start (one line: `A`, `B`, `C`, or
+`default`). Alternatively, set `BTA_SBC_PROFILE` in the supervisor's environment.
+
+- `A`: 44.1 kHz, joint stereo, bitpool maximum 45.
+- `B`: 48 kHz, joint stereo, bitpool maximum 45.
+- `C`: 44.1 kHz, stereo (not joint stereo), bitpool maximum 45.
+
+All other SBC parameters retain the engine's existing preferences. The selected
+configuration is logged and included in the engine status JSON. A requested
+configuration is rejected rather than silently substituted if the peer does not
+advertise the required sample rate or channel mode. Bitpool is capped at 45 and
+at the peer's advertised maximum.
+
+To switch profiles on the Kindle, stop the plugin/takeover first, write the
+single letter to `/mnt/us/btaudio/sbc-profile`, and start it again. This only
+changes this standalone engine's A2DP connection; it does not alter Amazon's
+native VoiceView Bluetooth stream.
 Applicable license texts and third-party notices are included in the repository's engine licensing files. This project does not copy code from GPL-3.0 Kindle HID Passthrough.

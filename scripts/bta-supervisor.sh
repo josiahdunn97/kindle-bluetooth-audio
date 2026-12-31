@@ -19,7 +19,8 @@ GST_CMD=$(command -v gst-launch-1.0 2>/dev/null || :)
 GST_PATH=${BTA_GST_PATH:-$(readlink -f "$GST_CMD" 2>/dev/null || echo "$GST_CMD")}
 DEVICE=${BTA_DEVICE:-/dev/stpbt}
 RUN_DIR=${BTA_RUN_DIR:-/mnt/us/btaudio/run}
-GST_BACKUP=${GST_PATH:+$GST_PATH.bta-orig}
+GST_BACKUP=${BTA_GST_BACKUP:-/mnt/us/btaudio/gst-launch-1.0.original}
+PROC_MOUNTS=${BTA_PROC_MOUNTS:-/proc/mounts}
 PROC_ROOT=${BTA_PROC_ROOT:-/proc}
 INITCTL=${BTA_INITCTL:-/sbin/initctl}
 LOCK_DIR=$RUN_DIR/supervisor.lock
@@ -30,6 +31,12 @@ STATUS=$RUN_DIR/engine.status
 ENGINE_PID_FILE=$RUN_DIR/engine.pid
 RECOVERY_SCRIPT=${BTA_RECOVERY_SCRIPT:-/mnt/us/btaudio/recover.sh}
 ENGINE_SCRIPT=$BASE_DIR/bin/engine/main.py
+SBC_PROFILE_FILE=${BTA_SBC_PROFILE_FILE:-/mnt/us/btaudio/sbc-profile}
+SBC_PROFILE=${BTA_SBC_PROFILE:-}
+if [ -z "$SBC_PROFILE" ] && [ -r "$SBC_PROFILE_FILE" ]; then
+    SBC_PROFILE=$(tr -d '\r\n ' < "$SBC_PROFILE_FILE")
+fi
+SBC_PROFILE=${SBC_PROFILE:-default}
 WAIT_SECS=${BTA_WAIT_SECS:-35}
 
 say() {
@@ -136,7 +143,17 @@ stop_engine() {
     done
     if kill -0 "$pid" 2>/dev/null; then
         if engine_is_ours "$pid"; then
+            say "Engine did not exit after TERM; sending KILL to recorded engine PID $pid"
             kill -KILL "$pid" 2>/dev/null || :
+            n=0
+            while [ "$n" -lt 3 ] && kill -0 "$pid" 2>/dev/null; do
+                sleep 1
+                n=$((n + 1))
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                say "ERROR: recorded engine PID $pid is still alive after KILL"
+                return 1
+            fi
         else
             say "PID $pid changed identity during shutdown; not signalling again"
             return 1
@@ -146,19 +163,30 @@ stop_engine() {
     return 0
 }
 
+gst_is_mounted() {
+    target=$1
+    [ -r "$PROC_MOUNTS" ] || return 1
+    awk -v target="$target" '$2 == target { found=1 } END { exit !found }' "$PROC_MOUNTS"
+}
+
 restore_gst() {
     gst_path=$1
     gst_backup=$2
     [ -n "$gst_path" ] || return 0
-    if [ -f "$gst_backup" ]; then
-        say "Restoring original GStreamer launcher"
-        restore_tmp=$gst_path.bta-restore
-        cp -p "$gst_backup" "$restore_tmp" && mv "$restore_tmp" "$gst_path" || {
-            rm -f "$restore_tmp"
-            say "ERROR: failed to restore $gst_path from $gst_backup"
+    if gst_is_mounted "$gst_path"; then
+        say "Removing temporary GStreamer bind mount"
+        umount "$gst_path" || {
+            say "ERROR: failed to unmount GStreamer wrapper at $gst_path"
             return 1
         }
+    fi
+    if [ -f "$gst_backup" ]; then
+        if ! cmp -s "$gst_path" "$gst_backup"; then
+            say "ERROR: underlying GStreamer launcher differs from its verified backup; leaving backup in place"
+            return 1
+        fi
         rm -f "$gst_backup"
+        say "Original GStreamer launcher is visible and verified"
     else
         say "WARNING: no GStreamer backup found at $gst_backup"
     fi
@@ -167,16 +195,24 @@ restore_gst() {
 install_gst_wrapper() {
     gst_path=$1
     [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
-    wrapper_tmp=$gst_path.bta-new
-    rm -f "$wrapper_tmp"
-    cp "$GST_WRAPPER" "$wrapper_tmp" &&
-        chmod 755 "$wrapper_tmp" &&
-        mv "$wrapper_tmp" "$gst_path" || {
-            rm -f "$wrapper_tmp"
-            fail "could not atomically install GStreamer FIFO wrapper"
-            return 1
-        }
-    say "GStreamer mixersink now routes to the permanent PCM FIFO"
+    [ -f "$GST_BACKUP" ] && cmp -s "$gst_path" "$GST_BACKUP" || {
+        fail "original GStreamer launcher backup is missing or does not match $gst_path"
+        return 1
+    }
+    gst_is_mounted "$gst_path" && {
+        fail "GStreamer launcher is already a mount point"
+        return 1
+    }
+    mount --bind "$GST_WRAPPER" "$gst_path" || {
+        fail "could not bind-mount the GStreamer wrapper over $gst_path"
+        return 1
+    }
+    gst_is_mounted "$gst_path" || {
+        umount "$gst_path" 2>/dev/null || :
+        fail "GStreamer wrapper bind mount was not visible in $PROC_MOUNTS"
+        return 1
+    }
+    say "GStreamer mixersink now routes through a temporary bind mount; /usr remains unchanged"
 }
 
 restore_stock() {
@@ -201,6 +237,46 @@ restore_stock() {
             say "WARNING: could not restart acsbtfd"
         fi
     fi
+}
+
+restore_native_stack() {
+    # If both stock jobs are down, a remaining /dev/stpbt holder is an
+    # untracked engine/owner. Do not create a controller ownership conflict.
+    if ! job_running btmanagerd && ! job_running acsbtfd; then
+        if holders_of_device; then
+            say "ERROR: controller has an untracked owner; refusing to start native Bluetooth services"
+            return 1
+        fi
+    fi
+    # Respect the dependency: acsbtfd must not be started unless btmanagerd
+    # has reached start/running. Explicit restore still forces both services.
+    if ! job_running btmanagerd; then
+        say "Starting native Bluetooth service: btmanagerd"
+        job_start btmanagerd || {
+            say "ERROR: initctl could not start btmanagerd"
+            return 1
+        }
+        wait_job_running btmanagerd || {
+            say "ERROR: btmanagerd did not reach start/running"
+            return 1
+        }
+    else
+        say "btmanagerd is already running"
+    fi
+    if ! job_running acsbtfd; then
+        say "Starting native Bluetooth service: acsbtfd"
+        job_start acsbtfd || {
+            say "ERROR: initctl could not start acsbtfd"
+            return 1
+        }
+        wait_job_running acsbtfd || {
+            say "ERROR: acsbtfd did not reach start/running"
+            return 1
+        }
+    else
+        say "acsbtfd is already running"
+    fi
+    return 0
 }
 
 holders_of_device() {
@@ -242,7 +318,13 @@ preflight() {
     [ -x "$ENGINE" ] || { fail "Bluetooth engine missing: $ENGINE"; return 1; }
     [ -x "$GST_WRAPPER" ] || { fail "GStreamer FIFO wrapper missing: $GST_WRAPPER"; return 1; }
     [ -n "$GST_PATH" ] && [ -x "$GST_PATH" ] || { fail "gst-launch-1.0 executable not found"; return 1; }
-    [ -w "$(dirname "$GST_PATH")" ] || { fail "GStreamer launcher directory is not writable"; return 1; }
+    command -v mount >/dev/null 2>&1 && command -v umount >/dev/null 2>&1 || {
+        fail "mount and umount commands are required for the temporary GStreamer bind mount"
+        return 1
+    }
+    backup_dir=$(dirname "$GST_BACKUP")
+    mkdir -p "$backup_dir" 2>/dev/null || { fail "cannot create writable GStreamer backup directory: $backup_dir"; return 1; }
+    [ -w "$backup_dir" ] || { fail "GStreamer backup directory is not writable: $backup_dir"; return 1; }
     [ -n "$GST_BACKUP" ] && [ ! -e "$GST_BACKUP" ] || { fail "stale GStreamer backup exists; run emergency recovery first"; return 1; }
     "$ENGINE" --preflight >> "$LOG" 2>&1 || {
         fail "Bluetooth engine preflight failed; stock services left untouched"
@@ -279,9 +361,9 @@ do_start() {
         fail "could not persist rollback state"
         return 1
     }
-    cp -p "$GST_PATH" "$GST_BACKUP" || {
-        rm -f "$STATE"
-        fail "could not back up $GST_PATH"
+    cp -p "$GST_PATH" "$GST_BACKUP" && cmp -s "$GST_PATH" "$GST_BACKUP" || {
+        rm -f "$GST_BACKUP" "$STATE"
+        fail "could not create and verify writable backup of $GST_PATH at $GST_BACKUP"
         return 1
     }
 
@@ -323,7 +405,7 @@ do_start() {
 
     say "Launching isolated A2DP engine"
     "$ENGINE" --transport "file:$DEVICE" --ready-file "$READY" --status-file "$STATUS" \
-        >> "$LOG" 2>&1 &
+        --sbc-profile "$SBC_PROFILE" >> "$LOG" 2>&1 &
     engine_pid=$!
     printf '%s\n' "$engine_pid" > "$ENGINE_PID_FILE"
     if ! write_state starting "$bt_was" "$acs_was" "$engine_pid" "$GST_PATH" "$GST_BACKUP"; then
@@ -383,24 +465,36 @@ do_stop() {
     pid=$(read_state engine_pid)
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
-    stop_engine "$pid" || say "WARNING: engine could not be safely stopped; restoring stock route anyway"
-    restore_gst "$gst_path" "$gst_backup" || say "WARNING: GStreamer launcher restore failed"
+    [ -n "$gst_path" ] || gst_path=$GST_PATH
+    [ -n "$gst_backup" ] || gst_backup=$GST_BACKUP
+    stop_engine "$pid" || {
+        fail "engine could not be safely stopped; leaving takeover state intact and not starting native services"
+        return 1
+    }
+    restore_ok=1
+    restore_gst "$gst_path" "$gst_backup" || restore_ok=0
     restore_stock "$bt_was" "$acs_was"
-    rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
-    say "Takeover stopped; original Bluetooth service state restored"
+    if [ "$restore_ok" = 1 ]; then
+        rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
+        say "Takeover stopped; original Bluetooth service state restored"
+    else
+        say "ERROR: recovery state retained because the GStreamer bind mount could not be safely removed"
+        return 1
+    fi
 }
 
 do_recover() {
-    # Recovery does not require the engine binary or plugin. It uses only the
-    # recorded PID and original service state.
+    # Emergency recovery is stronger than normal stop: ensure native stack.
     acquire_lock || return 1
     if [ ! -f "$STATE" ]; then
-        if [ -f "$GST_BACKUP" ] && [ -n "$GST_PATH" ]; then
+        if [ -n "$GST_PATH" ] && { [ -f "$GST_BACKUP" ] || gst_is_mounted "$GST_PATH"; }; then
             restore_gst "$GST_PATH" "$GST_BACKUP" || return 1
             say "Recovered orphaned GStreamer launcher backup"
         else
-            say "No takeover state recorded; nothing to recover"
+            say "No takeover state recorded; checking native Bluetooth services"
         fi
+        restore_native_stack || return 1
+        say "Native Bluetooth stack is running"
         return 0
     fi
     bt_was=$(read_state btmanagerd)
@@ -408,13 +502,52 @@ do_recover() {
     pid=$(read_state engine_pid)
     gst_path=$(read_state gst_path)
     gst_backup=$(read_state gst_backup)
+    [ -n "$gst_path" ] || gst_path=$GST_PATH
+    [ -n "$gst_backup" ] || gst_backup=$GST_BACKUP
     if [ -n "$pid" ]; then
-        stop_engine "$pid" || say "WARNING: engine PID could not be safely stopped"
+        stop_engine "$pid" || {
+            fail "engine PID could not be safely stopped; refusing to start native services beside it"
+            return 1
+        }
     fi
-    restore_gst "$gst_path" "$gst_backup" || say "WARNING: GStreamer launcher restore failed"
-    restore_stock "$bt_was" "$acs_was"
+    restore_ok=1
+    restore_gst "$gst_path" "$gst_backup" || restore_ok=0
+    restore_native_stack || restore_ok=0
+    if [ "$restore_ok" = 1 ]; then
+        rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
+        say "Recovery completed; native Bluetooth stack is running"
+    else
+        say "ERROR: recovery incomplete; state retained for another attempt"
+        return 1
+    fi
+}
+
+do_restore() {
+    # Explicit Restore always brings back the Kindle-native stack, even when
+    # a previous crash removed or corrupted takeover.state.
+    acquire_lock || return 1
+    if [ -f "$STATE" ]; then
+        pid=$(read_state engine_pid)
+        gst_path=$(read_state gst_path)
+        gst_backup=$(read_state gst_backup)
+        if [ -n "$pid" ]; then
+            stop_engine "$pid" || {
+                fail "could not safely stop the recorded engine; native services not started"
+                return 1
+            }
+        fi
+    else
+        gst_path=$GST_PATH
+        gst_backup=$GST_BACKUP
+        say "No takeover state file; performing best-effort native-stack restore"
+    fi
+    restore_gst "$gst_path" "$gst_backup" || return 1
+    restore_native_stack || {
+        fail "one or more native Bluetooth services failed to start"
+        return 1
+    }
     rm -f "$STATE" "$READY" "$STATUS" "$ENGINE_PID_FILE"
-    say "Recovery completed"
+    say "Restore complete: btmanagerd and acsbtfd are running"
 }
 
 do_status() {
@@ -435,10 +568,11 @@ case "${1:-status}" in
     preflight) preflight ;;
     start) do_start ;;
     stop) do_stop ;;
+    restore) do_restore ;;
     recover) do_recover ;;
     status) do_status ;;
     *)
-        echo "usage: $0 {status|preflight|start|stop|recover}" >&2
+        echo "usage: $0 {status|preflight|start|stop|restore|recover}" >&2
         exit 2
         ;;
 esac

@@ -33,23 +33,29 @@ class FifoReaderTests(unittest.TestCase):
 
         asyncio.run(exercise())
 
-    def test_fifo_buffer_is_bounded_and_overrun_is_counted(self):
+    def test_fifo_backpressure_pauses_without_discarding_buffered_audio(self):
         async def exercise():
             with tempfile.TemporaryDirectory() as directory:
                 path = os.path.join(directory, "pcm.fifo")
-                reader = FifoPcmReader(path, max_buffer=16)
+                reader = FifoPcmReader(path, max_buffer=4096)
                 reader.start()
                 writer = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
                 try:
                     reader.set_streaming(True)
-                    payload = bytes(range(32))
-                    os.write(writer, payload)
+                    payload = bytes((i % 251 for i in range(8192)))
+                    written = os.write(writer, payload)
                     for _ in range(100):
-                        if len(reader.buffer) == 16:
+                        if len(reader.buffer) == 4096:
                             break
                         await asyncio.sleep(0.005)
-                    self.assertEqual(bytes(reader.buffer), payload[-16:])
-                    self.assertEqual(reader.dropped_bytes, 16)
+                    self.assertEqual(len(reader.buffer), 4096)
+                    self.assertTrue(reader.reader_paused)
+                    self.assertEqual(reader.dropped_bytes, 0)
+                    first = await reader.read_exact(4096)
+                    self.assertEqual(first, payload[:4096])
+                    second = await asyncio.wait_for(reader.read_exact(written - 4096), 1)
+                    self.assertEqual(second, payload[4096:written])
+                    self.assertEqual(reader.dropped_bytes, 0)
                 finally:
                     os.close(writer)
                     reader.close()

@@ -100,13 +100,18 @@ def _first_common(mask, ordered: Iterable):
     return None
 
 
-def negotiate_sbc(remote_capabilities: Iterable) -> NegotiatedSbc:
-    """Choose a single SBC configuration from a remote AVDTP endpoint.
+SBC_PROFILES = {
+    "A": {"sample_rate": 44100, "channel_mode": "JOINT_STEREO", "bitpool": 45},
+    "B": {"sample_rate": 48000, "channel_mode": "JOINT_STEREO", "bitpool": 45},
+    "C": {"sample_rate": 44100, "channel_mode": "STEREO", "bitpool": 45},
+}
 
-    Preferences are deterministic, but every chosen value must be present in
-    the peer's advertised capability mask. The bitpool range is intersected
-    with the A2DP SBC limits; no fixed bitpool is imposed.
-    """
+
+def negotiate_sbc(remote_capabilities: Iterable, profile: str = "default") -> NegotiatedSbc:
+    """Choose a peer-supported SBC configuration, optionally forcing a test profile."""
+    profile = str(profile).upper() if str(profile).lower() != "default" else "default"
+    if profile != "default" and profile not in SBC_PROFILES:
+        raise ValueError(f"unknown SBC profile {profile!r}; use default, A, B, or C")
     codec = None
     for capability in remote_capabilities:
         if getattr(capability, "service_category", None) != AVDTP_MEDIA_CODEC_SERVICE_CATEGORY:
@@ -118,16 +123,30 @@ def negotiate_sbc(remote_capabilities: Iterable) -> NegotiatedSbc:
         raise ValueError("remote endpoint does not advertise SBC")
 
     info = SbcMediaCodecInformation
-    frequency = _first_common(
-        codec.sampling_frequency,
-        [info.SamplingFrequency.SF_44100, info.SamplingFrequency.SF_48000,
-         info.SamplingFrequency.SF_32000, info.SamplingFrequency.SF_16000],
-    )
-    channel = _first_common(
-        codec.channel_mode,
-        [info.ChannelMode.JOINT_STEREO, info.ChannelMode.STEREO,
-         info.ChannelMode.DUAL_CHANNEL, info.ChannelMode.MONO],
-    )
+    if profile == "default":
+        frequency = _first_common(
+            codec.sampling_frequency,
+            [info.SamplingFrequency.SF_44100, info.SamplingFrequency.SF_48000,
+             info.SamplingFrequency.SF_32000, info.SamplingFrequency.SF_16000],
+        )
+        channel = _first_common(
+            codec.channel_mode,
+            [info.ChannelMode.JOINT_STEREO, info.ChannelMode.STEREO,
+             info.ChannelMode.DUAL_CHANNEL, info.ChannelMode.MONO],
+        )
+        target_bitpool = 53
+    else:
+        requested = SBC_PROFILES[profile]
+        frequency = {
+            44100: info.SamplingFrequency.SF_44100,
+            48000: info.SamplingFrequency.SF_48000,
+        }[requested["sample_rate"]]
+        channel = getattr(info.ChannelMode, requested["channel_mode"])
+        if not (codec.sampling_frequency & frequency):
+            raise ValueError(f"SBC profile {profile} requires {requested['sample_rate']} Hz, not advertised by peer")
+        if not (codec.channel_mode & channel):
+            raise ValueError(f"SBC profile {profile} requires {requested['channel_mode']}, not advertised by peer")
+        target_bitpool = requested["bitpool"]
     blocks = _first_common(
         codec.block_length,
         [info.BlockLength.BL_16, info.BlockLength.BL_12,
@@ -142,7 +161,7 @@ def negotiate_sbc(remote_capabilities: Iterable) -> NegotiatedSbc:
         raise ValueError("remote SBC capabilities have no usable intersection")
 
     min_bitpool = max(2, int(codec.minimum_bitpool_value))
-    max_bitpool = min(53, int(codec.maximum_bitpool_value))
+    max_bitpool = min(target_bitpool, 53, int(codec.maximum_bitpool_value))
     if min_bitpool > max_bitpool:
         raise ValueError("remote SBC bitpool range is invalid")
 

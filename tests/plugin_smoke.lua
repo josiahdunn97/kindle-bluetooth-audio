@@ -61,7 +61,10 @@ end
 
 io.open = function(path, mode)
     if path:find(".done", 1, true) then
-        return { close = function() end }
+        return {
+            read = function() return "0" end,
+            close = function() end,
+        }
     end
     if path:find(".out", 1, true) then
         return {
@@ -97,7 +100,7 @@ assert(shown_message.text:find("Engine API", 1, true), "status did not include e
 
 local async_actions = {
     { key = "bluetooth_audio_enable", action = "start" },
-    { key = "bluetooth_audio_restore", action = "stop" },
+    { key = "bluetooth_audio_restore", action = "restore" },
     { key = "bluetooth_audio_recover", action = "recover" },
 }
 for _, item in ipairs(async_actions) do

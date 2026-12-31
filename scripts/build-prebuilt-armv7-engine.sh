@@ -119,6 +119,7 @@ chmod 755 "$OUT/bta-engine"
 
 echo "Cross-compiling static ARMv7 GStreamer wrapper..."
 arm-linux-gnueabihf-gcc -static -s -O2 -Wall -Wextra -Werror \
+  -DORIGINAL='"/mnt/us/btaudio/gst-launch-1.0.original"' \
   "$ROOT/engine/gst_wrapper.c" -o "$OUT/gst-launch-1.0"
 
 echo "Smoke-testing the ARM runtime under QEMU..."
